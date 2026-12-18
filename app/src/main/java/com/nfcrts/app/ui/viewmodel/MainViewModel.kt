@@ -57,6 +57,7 @@ data class MainUiState(
     val overlay: ScanOverlayState? = null,
     val reviewDialog: ColumnReviewSummary? = null,
     val exportDialog: SessionExportPreview? = null,
+    val keypadTarget: Pair<ColumnSide, Int>? = null,
     val notesDialogSide: ColumnSide? = null,
     val notesDialogInitialId: Int? = null,
     val reminderDialogSide: ColumnSide? = null,
@@ -279,6 +280,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onNfcReadError(err.message ?: "ID inválido", "SIMULADO")
             }
         )
+    }
+
+    fun openKeypad(side: ColumnSide, position: Int) {
+        val slot = slotsFor(side).firstOrNull { it.position == position } ?: return
+        if (!slot.isOccupied) {
+            selectActiveSide(side)
+            return
+        }
+        _uiState.update { it.copy(activeSide = side, keypadTarget = side to position) }
+    }
+
+    fun dismissKeypad() {
+        _uiState.update { it.copy(keypadTarget = null) }
+    }
+
+    fun saveKeypadValue(value: String) {
+        val (side, position) = _uiState.value.keypadTarget ?: return
+        updateManualValue(side, position, value)
+        _uiState.update { it.copy(keypadTarget = null) }
     }
 
     fun updateManualValue(side: ColumnSide, position: Int, rawInput: String) {

@@ -685,3 +685,158 @@ fun ExportSessionDialog(
         }
     )
 }
+
+/**
+ * Ventana emergente con teclado numérico propio (0-9, '.', borrar, limpiar y guardar).
+ * Permite ingresar el dato decimal de cada ID rápidamente con una sola mano sin abrir
+ * el teclado del sistema operativo.
+ */
+@Composable
+fun NumericKeypadDialog(
+    side: ColumnSide,
+    slot: ColumnSlot,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var buffer by remember(side, slot.position) {
+        mutableStateOf(slot.manualValue.replace(',', '.'))
+    }
+
+    fun appendDigit(digit: String) {
+        if (buffer.length >= 10) return
+        buffer = when {
+            buffer == "0" -> digit
+            else -> buffer + digit
+        }
+    }
+
+    fun appendDot() {
+        if (buffer.contains('.') || buffer.length >= 9) return
+        buffer = if (buffer.isEmpty()) "0." else "$buffer."
+    }
+
+    fun backspace() {
+        if (buffer.isNotEmpty()) buffer = buffer.dropLast(1)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NfcrtsColors.Surface,
+        titleContentColor = NfcrtsColors.TextPrimary,
+        textContentColor = NfcrtsColors.TextSecondary,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "ID #${slot.nfcId ?: "-"}",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NfcrtsColors.TextPrimary
+                )
+                Text(
+                    text = "${side.label} · Pos.${slot.position}",
+                    fontSize = 12.sp,
+                    color = NfcrtsColors.TextSecondary
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Pantalla del número en grande
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NfcrtsColors.CellBackground, RoundedCornerShape(8.dp))
+                        .border(1.5.dp, NfcrtsColors.BorderActive, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (buffer.isEmpty()) "0.0" else buffer,
+                        color = if (buffer.isEmpty()) NfcrtsColors.TextMuted else NfcrtsColors.TextPrimary,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    if (buffer.isNotEmpty()) {
+                        Text(
+                            text = "Limpiar",
+                            color = NfcrtsColors.TextSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clickable { buffer = "" }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                // Teclado 0-9 y punto decimal (.)
+                val rows = listOf(
+                    listOf("7", "8", "9"),
+                    listOf("4", "5", "6"),
+                    listOf("1", "2", "3"),
+                    listOf(".", "0", "⌫")
+                )
+                rows.forEach { rowKeys ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowKeys.forEach { key ->
+                            Button(
+                                onClick = {
+                                    when (key) {
+                                        "." -> appendDot()
+                                        "⌫" -> backspace()
+                                        else -> appendDigit(key)
+                                    }
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NfcrtsColors.SurfaceElevated,
+                                    contentColor = NfcrtsColors.TextPrimary
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                            ) {
+                                Text(
+                                    text = key,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Button(
+                    onClick = { onSave(buffer) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NfcrtsColors.GreenButton,
+                        contentColor = NfcrtsColors.TextPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Text("Guardar", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar", color = NfcrtsColors.TextSecondary)
+            }
+        }
+    )
+}

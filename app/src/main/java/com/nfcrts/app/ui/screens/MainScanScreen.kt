@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EditNote
@@ -42,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,7 +56,7 @@ fun MainScanScreen(
     uiState: MainUiState,
     sessionBatchCount: Int,
     onSelectSide: (ColumnSide) -> Unit,
-    onManualValueChange: (ColumnSide, Int, String) -> Unit,
+    onOpenKeypad: (ColumnSide, Int) -> Unit,
     onFutureFieldChange: (ColumnSide, Int, String) -> Unit,
     onClearSlot: (ColumnSide, Int) -> Unit,
     onPressNext: (ColumnSide) -> Unit,
@@ -116,7 +114,7 @@ fun MainScanScreen(
                     secondaryGrayLabel = if (sessionBatchCount > 0) "Exportar ($sessionBatchCount)" else "Exportar",
                     secondaryGrayIcon = Icons.Default.Download,
                     onSelectColumn = { onSelectSide(ColumnSide.LEFT) },
-                    onManualValueChange = { pos, value -> onManualValueChange(ColumnSide.LEFT, pos, value) },
+                    onManualCellClick = { pos -> onOpenKeypad(ColumnSide.LEFT, pos) },
                     onFutureFieldChange = { pos, value -> onFutureFieldChange(ColumnSide.LEFT, pos, value) },
                     onSlotIdClick = { slot ->
                         if (slot.isOccupied) {
@@ -141,7 +139,7 @@ fun MainScanScreen(
                     secondaryGrayLabel = "Extra",
                     secondaryGrayIcon = Icons.Default.MoreHoriz,
                     onSelectColumn = { onSelectSide(ColumnSide.RIGHT) },
-                    onManualValueChange = { pos, value -> onManualValueChange(ColumnSide.RIGHT, pos, value) },
+                    onManualCellClick = { pos -> onOpenKeypad(ColumnSide.RIGHT, pos) },
                     onFutureFieldChange = { pos, value -> onFutureFieldChange(ColumnSide.RIGHT, pos, value) },
                     onSlotIdClick = { slot ->
                         if (slot.isOccupied) {
@@ -250,7 +248,7 @@ private fun ColumnPanel(
     secondaryGrayLabel: String,
     secondaryGrayIcon: androidx.compose.ui.graphics.vector.ImageVector,
     onSelectColumn: () -> Unit,
-    onManualValueChange: (Int, String) -> Unit,
+    onManualCellClick: (Int) -> Unit,
     onFutureFieldChange: (Int, String) -> Unit,
     onSlotIdClick: (ColumnSlot) -> Unit,
     onPressNext: () -> Unit,
@@ -342,7 +340,7 @@ private fun ColumnPanel(
                 SlotRow(
                     slot = slot,
                     onIdClick = { onSlotIdClick(slot) },
-                    onManualChange = { value -> onManualValueChange(slot.position, value) },
+                    onManualClick = { onManualCellClick(slot.position) },
                     onFutureChange = { value -> onFutureFieldChange(slot.position, value) },
                     modifier = Modifier.weight(1f)
                 )
@@ -431,7 +429,7 @@ private fun ColumnPanel(
 private fun SlotRow(
     slot: ColumnSlot,
     onIdClick: () -> Unit,
-    onManualChange: (String) -> Unit,
+    onManualClick: () -> Unit,
     onFutureChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -467,7 +465,7 @@ private fun SlotRow(
             )
         }
 
-        // Celda 2: Número decimal ingresado con teclado
+        // Celda 2: Dato decimal — al tocar abre la ventana numérica propia (0-9 y .)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -479,34 +477,20 @@ private fun SlotRow(
                     color = if (slot.isOccupied) NfcrtsColors.BorderMuted else NfcrtsColors.SurfaceElevated,
                     shape = RoundedCornerShape(4.dp)
                 )
+                .clickable(enabled = slot.isOccupied, onClick = onManualClick)
                 .padding(horizontal = 4.dp)
         ) {
-            BasicTextField(
-                value = slot.manualValue,
-                onValueChange = onManualChange,
-                enabled = slot.isOccupied,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                cursorBrush = SolidColor(NfcrtsColors.TextPrimary),
-                textStyle = TextStyle(
-                    color = NfcrtsColors.TextPrimary,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.Medium
-                ),
-                decorationBox = { inner ->
-                    if (slot.manualValue.isEmpty() && slot.isOccupied) {
-                        Text(
-                            text = "0.0",
-                            color = NfcrtsColors.TextMuted,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    inner()
+            Text(
+                text = when {
+                    !slot.isOccupied -> ""
+                    slot.manualValue.isNotBlank() -> slot.manualValue
+                    else -> "0.0"
                 },
-                modifier = Modifier.fillMaxWidth()
+                color = if (slot.manualValue.isNotBlank()) NfcrtsColors.TextPrimary else NfcrtsColors.TextMuted,
+                fontSize = if (slot.manualValue.isNotBlank()) 14.sp else 12.sp,
+                fontWeight = if (slot.manualValue.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
+                textAlign = TextAlign.Center,
+                maxLines = 1
             )
         }
 

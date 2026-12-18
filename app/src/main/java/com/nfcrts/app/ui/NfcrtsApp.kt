@@ -32,6 +32,7 @@ import com.nfcrts.app.ui.screens.HotlistScreen
 import com.nfcrts.app.ui.screens.LogsScreen
 import com.nfcrts.app.ui.screens.MainScanScreen
 import com.nfcrts.app.ui.screens.NotesDialog
+import com.nfcrts.app.ui.screens.NumericKeypadDialog
 import com.nfcrts.app.ui.screens.ReminderDialog
 import com.nfcrts.app.ui.theme.NfcrtsColors
 import com.nfcrts.app.ui.viewmodel.AppScreen
@@ -88,7 +89,7 @@ fun NfcrtsApp(viewModel: MainViewModel) {
                     uiState = uiState,
                     sessionBatchCount = currentSessionBatchCount,
                     onSelectSide = viewModel::selectActiveSide,
-                    onManualValueChange = viewModel::updateManualValue,
+                    onOpenKeypad = viewModel::openKeypad,
                     onFutureFieldChange = viewModel::updateFutureField,
                     onClearSlot = viewModel::clearSingleSlot,
                     onPressNext = viewModel::requestColumnNext,
@@ -145,6 +146,19 @@ fun NfcrtsApp(viewModel: MainViewModel) {
             onExportAndNewSession = { viewModel.confirmExportSession(startNewSessionAfterExport = true) },
             onExportKeepSession = { viewModel.confirmExportSession(startNewSessionAfterExport = false) }
         )
+    }
+
+    // Ventana numérica propia (0-9 y .) para ingresar el dato decimal de cada fila
+    uiState.keypadTarget?.let { (side, position) ->
+        val slot = viewModel.slotsFor(side).firstOrNull { it.position == position }
+        if (slot != null && slot.isOccupied) {
+            NumericKeypadDialog(
+                side = side,
+                slot = slot,
+                onSave = viewModel::saveKeypadValue,
+                onDismiss = viewModel::dismissKeypad
+            )
+        }
     }
 
     // Diálogo de notas
