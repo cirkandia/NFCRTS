@@ -1,0 +1,36 @@
+services:
+  android-build:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: nfcrts-android-builder:latest
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - nfcrts-gradle-cache:/root/.gradle
+    environment:
+      - GRADLE_OPTS=-Xmx2048m -Dorg.gradle.daemon=false
+    command: ["gradle", "assembleDebug", "--no-daemon"]
+
+  android-test:
+    image: nfcrts-android-builder:latest
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - nfcrts-gradle-cache:/root/.gradle
+    environment:
+      - GRADLE_OPTS=-Xmx2048m -Dorg.gradle.daemon=false
+    command: ["gradle", "testDebugUnitTest", "--no-daemon"]
+
+  android-release:
+    image: nfcrts-android-builder:latest
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - nfcrts-gradle-cache:/root/.gradle
+    environment:
+      - GRADLE_OPTS=-Xmx2048m -Dorg.gradle.daemon=false
+    command: ["gradle", "assembleRelease", "--no-daemon"]
+
+volumes:
+  nfcrts-gradle-cache:
