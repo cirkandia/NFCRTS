@@ -63,7 +63,8 @@ Con esta separación, cada archivo tiene **una sola responsabilidad clara**.
 | `app/src/main/java/com/nfcrts/app/nfc/NfcTagParser.kt` | Lee tags `Ndef` (NTAG213/215) o respaldo `MifareUltralight`, decodifica `RTD_TEXT`, aplica límite de 2048 bytes y valida enteros `0–800`. |
 | `app/src/main/java/com/nfcrts/app/data/local/Entities.kt` | Define las 6 tablas de SQLite (`batches`, `batch_entries`, `hot_numbers`, `number_notes`, `scheduled_reminders`, `app_logs`). |
 | `app/src/main/java/com/nfcrts/app/data/local/Daos.kt` | Define las consultas SQL seguras (insertar, listar en tiempo real con `Flow`, borrar, actualizar) para cada tabla. |
-| `app/src/main/java/com/nfcrts/app/data/local/AppDatabase.kt` | Abre y mantiene una única instancia (*Singleton*) de `nfcrts_database.db` con Room. |
+| `app/src/main/java/com/nfcrts/app/data/local/AppPreferences.kt` | Preferencias privadas (`SharedPreferences`) que guardan el interruptor de exportación CSV en caliente (sin recompilar) y el número de sesión actual (`sessionId`). |
+| `app/src/main/java/com/nfcrts/app/data/local/AppDatabase.kt` | Abre y mantiene una única instancia (*Singleton*) de `nfcrts_database.db` con Room (`v2`, con migración automática `MIGRATION_1_2`). |
 | `app/src/main/java/com/nfcrts/app/data/csv/CsvExporter.kt` | Formatea filas RFC-4180 (UTF-8 con BOM), protege contra inyección de fórmulas Excel y escribe en `Descargas/NFCRTS/` usando `MediaStore.Downloads`. |
 | `app/src/main/java/com/nfcrts/app/data/repository/NfcrtsRepository.kt` | Junta Room + `CsvExporter` + `ReminderScheduler` en operaciones de alto nivel como `dispatchColumnBatch()`. |
 | `app/src/main/java/com/nfcrts/app/reminders/ReminderScheduler.kt` | Programa tareas diferidas con `WorkManager` y muestra la notificación cuando llega la hora (`ReminderWorker`). |
@@ -340,33 +341,25 @@ erDiagram
 
 ---
 
-## 9. Exportación CSV en Descargas y protección contra fórmulas
+## 9. Exportación CSV de sesión completa en Descargas y protección contra fórmulas
 
-### 9.1. El interruptor (`FeatureConfig.kt`)
-Por requerimiento, la escritura del CSV está lista pero apagada con un booleano:
+### 9.1. El interruptor en caliente (`Config` + `AppPreferences.kt`)
+El valor inicial viene de `FeatureConfig.ENABLE_CSV_EXPORT = false`, pero en `v1.1.0-exp` puedes prenderlo o apagarlo **directo desde la pestaña `Config`** mediante un `Switch` guardado en `AppPreferences.kt`, sin necesidad de recompilar el APK.
 
-```kotlin
-object FeatureConfig {
-    const val ENABLE_CSV_EXPORT: Boolean = false
-}
-```
+### 9.2. Diferencia entre `Siguiente` y `Exportar`
+- **Botón verde `Siguiente`:** guarda únicamente la tanda actual de 6 de esa columna dentro de la `sessionId` activa y vacía la columna para continuar escaneando.
+- **Botón gris pequeño `Exportar`:** reúne **todas las parejas de columnas acumuladas en la sesión** (más lo que aún esté lleno en pantalla en Izquierda/Derecha — por ejemplo, 3 veces *Siguiente* + la 4.ª tanda actual = **4 parejas completas** ordenadas por `par_tanda 1..4`, `IZQUIERDA` y `DERECHA`) y genera **un solo CSV con fecha y hora**: `Descargas/NFCRTS/nfcrts_YYYY-MM-DD_HH-mm-ss.csv`.
+- Al confirmar te deja elegir entre **"Exportar y empezar nueva sesión"** (incrementa `sessionId` y limpia pantalla) o **"Exportar y mantener sesión actual"**.
 
-Mientras sea `false`, `CsvExporter.exportBatchIfEnabled()` responde `DisabledByConfig` inmediatamente y todos los datos siguen guardándose en SQLite (Room) sin perder nada.
+### 9.3. Las 16 columnas del CSV
+`fecha_hora`, `sesion`, `par_tanda`, `id_tanda`, `lado`, `posicion_fisica`, `id_nfc`, `valor_manual`, `campo_futuro`, `es_numero_caliente`, `calientes_asignados`, `calientes_pendientes`, `calientes_no_en_columna`, `notas_id`, `logs_individuales`, `logs_generales_alertas`.
 
-### 9.2. ¿Cómo guarda en "Descargas" sin pedir permisos peligrosos?
-En Android moderno (Android 10 a 15), Google restringió el acceso libre a todas las carpetas del teléfono por seguridad. La forma oficial y limpia es **`MediaStore.Downloads`**:
-1. La app consulta a Android si ya existe `nfcrts_registros.csv` dentro de `Download/NFCRTS/`.
-2. Si **no existe**, le pide a Android crear ese documento (tipo `text/csv`), escribe el **BOM UTF-8** (`0xEF 0xBB 0xBF`, un marcador invisible de 3 bytes para que Excel muestre bien tildes y la `ñ`), escribe los 15 encabezados y las filas de la tanda.
-3. Si **ya existe**, abre el archivo en modo **`wa` (Write-Append)** y agrega las nuevas filas al final sin borrar las anteriores.
-4. En tu app de *Archivos / Mis Archivos*, aparece directamente en **Descargas → NFCRTS → `nfcrts_registros.csv`**, listo para mover o compartir.
+### 9.4. ¿Cómo guarda en "Descargas" sin pedir permisos peligrosos?
+En Android 10–15 usa **`MediaStore.Downloads`**: crea el archivo nuevo con nombre fechado dentro de `Download/NFCRTS/`, escribe el **BOM UTF-8** (`0xEF 0xBB 0xBF` para que Excel muestre tildes y `ñ`), el encabezado y todas las filas de la sesión.
 
-### 9.3. Las 15 columnas del CSV
-`fecha_hora`, `id_tanda`, `par_tanda`, `lado`, `posicion_fisica`, `id_nfc`, `valor_manual`, `campo_futuro`, `es_numero_caliente`, `calientes_asignados`, `calientes_pendientes`, `calientes_no_en_columna`, `notas_id`, `logs_individuales`, `logs_generales_alertas`.
-
-### 9.4. ¿Qué es la "inyección de fórmulas en CSV" y cómo la evitamos?
-Si en una nota escribes `=1+1` o `+57300...` y luego abres el CSV en Excel, Excel intenta **ejecutarlo como fórmula**.
+### 9.5. Protección contra inyección de fórmulas en Excel
 - `escapeCsvText()` revisa todas las celdas de texto libre (`campo_futuro`, `notas_id`, `logs`): si empiezan con `=`, `+`, `-`, `@`, `\t` o `\r`, antepone un apóstrofe (`'`) para que Excel lo trate como texto inofensivo.
-- En cambio, `valor_manual` usa `escapeCsv()` normal porque un número como `-3.25` sí es un decimal válido que quieres que Excel reconozca como número.
+- En cambio, `valor_manual` usa `escapeCsv()` normal porque un número como `-3.25` sí es un decimal válido.
 
 ---
 

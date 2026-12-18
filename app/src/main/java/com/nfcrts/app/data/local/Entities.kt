@@ -8,6 +8,7 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "batches")
 data class BatchEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Int = 1,
     val pairIndex: Int,
     val side: String, // "IZQUIERDA" o "DERECHA"
     val createdAtMillis: Long,

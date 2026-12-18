@@ -14,8 +14,11 @@ interface BatchDao {
     @Insert
     suspend fun insertEntries(entries: List<BatchEntryEntity>)
 
-    @Query("SELECT COUNT(*) FROM batches WHERE side = :side")
-    suspend fun countBatchesForSide(side: String): Int
+    @Query("SELECT COUNT(*) FROM batches WHERE sessionId = :sessionId AND side = :side")
+    suspend fun countBatchesForSessionSide(sessionId: Int, side: String): Int
+
+    @Query("SELECT * FROM batches WHERE sessionId = :sessionId ORDER BY pairIndex ASC, side DESC, createdAtMillis ASC")
+    suspend fun getBatchesForSession(sessionId: Int): List<BatchEntity>
 
     @Query("SELECT * FROM batches ORDER BY createdAtMillis DESC")
     fun observeAllBatches(): Flow<List<BatchEntity>>
@@ -23,8 +26,8 @@ interface BatchDao {
     @Query("SELECT * FROM batch_entries WHERE batchId = :batchId ORDER BY position ASC")
     suspend fun getEntriesForBatch(batchId: Long): List<BatchEntryEntity>
 
-    @Query("UPDATE batches SET csvExported = :exported WHERE id = :batchId")
-    suspend fun markCsvExported(batchId: Long, exported: Boolean)
+    @Query("UPDATE batches SET csvExported = :exported WHERE sessionId = :sessionId")
+    suspend fun markSessionCsvExported(sessionId: Int, exported: Boolean)
 }
 
 @Dao

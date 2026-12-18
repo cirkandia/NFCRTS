@@ -7,6 +7,7 @@ import com.nfcrts.app.data.csv.CsvExportResult
 import com.nfcrts.app.data.csv.CsvExporter
 import com.nfcrts.app.data.local.AppDatabase
 import com.nfcrts.app.data.local.AppLogEntity
+import com.nfcrts.app.data.local.AppPreferences
 import com.nfcrts.app.data.local.BatchEntity
 import com.nfcrts.app.data.local.BatchEntryEntity
 import com.nfcrts.app.data.local.HotNumberEntity
@@ -16,24 +17,41 @@ import com.nfcrts.app.model.ColumnSide
 import com.nfcrts.app.model.ColumnSlot
 import com.nfcrts.app.model.LogCategory
 import com.nfcrts.app.model.LogLevel
+import com.nfcrts.app.model.SessionExportPreview
 import com.nfcrts.app.reminders.ReminderScheduler
 import kotlinx.coroutines.flow.Flow
 
-data class DispatchBatchOutcome(
+data class SaveBatchOutcome(
     val batchId: Long,
-    val pairIndex: Int,
-    val csvResult: CsvExportResult
+    val sessionId: Int,
+    val pairIndex: Int
+)
+
+data class ExportSessionOutcome(
+    val csvResult: CsvExportResult,
+    val includedActiveLeft: Boolean,
+    val includedActiveRight: Boolean,
+    val newSessionId: Int
 )
 
 class NfcrtsRepository(
     private val context: Context,
-    private val db: AppDatabase
+    private val db: AppDatabase,
+    private val prefs: AppPreferences
 ) {
     val hotNumbersFlow: Flow<List<HotNumberEntity>> = db.hotNumberDao().observeAll()
     val notesFlow: Flow<List<NumberNoteEntity>> = db.noteDao().observeAll()
     val remindersFlow: Flow<List<ScheduledReminderEntity>> = db.reminderDao().observeAll()
     val logsFlow: Flow<List<AppLogEntity>> = db.logDao().observeRecentLogs()
     val batchesFlow: Flow<List<BatchEntity>> = db.batchDao().observeAllBatches()
+
+    fun isCsvExportEnabled(): Boolean = prefs.isCsvExportEnabled()
+
+    fun setCsvExportEnabled(enabled: Boolean) {
+        prefs.setCsvExportEnabled(enabled)
+    }
+
+    fun getCurrentSessionId(): Int = prefs.getCurrentSessionId()
 
     suspend fun addLog(
         level: LogLevel,
@@ -170,11 +188,15 @@ class NfcrtsRepository(
         db.reminderDao().deleteById(reminder.id)
     }
 
-    suspend fun dispatchColumnBatch(
+    /**
+     * Guarda una tanda de 6 (0..6) de una columna en la sesión actual al presionar "Siguiente".
+     * No genera archivo CSV todavía; acumula las tandas para exportarlas juntas en un solo CSV.
+     */
+    suspend fun saveColumnBatch(
         side: ColumnSide,
         slots: List<ColumnSlot>,
-        columnStartedAtMillis: Long
-    ): DispatchBatchOutcome {
+        sessionId: Int = prefs.getCurrentSessionId()
+    ): SaveBatchOutcome {
         val now = System.currentTimeMillis()
         val occupied = slots.filter { it.isOccupied }.sortedBy { it.position }
         val emptyManualSlots = occupied.filter { !it.hasValidManualNumber }
@@ -182,10 +204,10 @@ class NfcrtsRepository(
         val allHot = db.hotNumberDao().getAll()
         val hotSet = allHot.map { it.nfcId }.toSet()
 
-        // Pair index incrementa por lado para emparejar Tanda #1 IZQ con Tanda #1 DER, etc.
-        val pairIndex = db.batchDao().countBatchesForSide(side.csvCode) + 1
+        val pairIndex = db.batchDao().countBatchesForSessionSide(sessionId, side.csvCode) + 1
 
         val batch = BatchEntity(
+            sessionId = sessionId,
             pairIndex = pairIndex,
             side = side.csvCode,
             createdAtMillis = now,
@@ -194,7 +216,6 @@ class NfcrtsRepository(
             csvExported = false
         )
         val batchId = db.batchDao().insertBatch(batch)
-        val savedBatch = batch.copy(id = batchId)
 
         val entries = occupied.map { slot ->
             val nfcId = slot.nfcId!!
@@ -215,7 +236,6 @@ class NfcrtsRepository(
             db.batchDao().insertEntries(entries)
         }
 
-        // Registrar alerta de alta relevancia si quedaron campos manuales vacíos
         if (emptyManualSlots.isNotEmpty()) {
             val emptyDesc = emptyManualSlots.joinToString(", ") { "Pos.${it.position}(ID#${it.nfcId})" }
             addLog(
@@ -223,14 +243,12 @@ class NfcrtsRepository(
                 category = LogCategory.VACIO,
                 batchId = batchId,
                 side = side,
-                message = "Tanda #$pairIndex (${side.csvCode}) cerrada con campos manuales vacíos: $emptyDesc"
+                message = "Sesión #$sessionId Tanda #$pairIndex (${side.csvCode}) guardada con campos vacíos: $emptyDesc"
             )
         }
 
-        // Registrar info de números calientes detectados y pendientes
         val idsInColumn = occupied.mapNotNull { it.nfcId }.toSet()
         val hotInColumn = allHot.filter { it.nfcId in idsInColumn }.map { it.nfcId }
-        val hotNotInColumn = allHot.filter { it.nfcId !in idsInColumn }.map { it.nfcId }
         val pendingHot = allHot.filter { !it.scannedInSession }.map { it.nfcId }
 
         if (hotInColumn.isNotEmpty()) {
@@ -239,7 +257,7 @@ class NfcrtsRepository(
                 category = LogCategory.CALIENTE,
                 batchId = batchId,
                 side = side,
-                message = "Números calientes en Tanda #$pairIndex (${side.csvCode}): ${hotInColumn.joinToString(", ")}"
+                message = "Números calientes en Sesión #$sessionId Tanda #$pairIndex (${side.csvCode}): ${hotInColumn.joinToString(", ")}"
             )
         }
 
@@ -248,52 +266,159 @@ class NfcrtsRepository(
             category = LogCategory.TANDA,
             batchId = batchId,
             side = side,
-            message = "Tanda #$pairIndex (${side.csvCode}) guardada (${occupied.size} tags). Calientes pendientes: ${pendingHot.size}"
+            message = "Sesión #$sessionId Tanda #$pairIndex (${side.csvCode}) guardada (${occupied.size} tags). Pendientes calientes: ${pendingHot.size}"
         )
 
-        val notesMap = getNotesForIds(idsInColumn.toList())
-        val relatedLogs = db.logDao().getLogsSince(columnStartedAtMillis)
-
-        val csvResult = CsvExporter.exportBatchIfEnabled(
-            context = context,
-            payload = CsvBatchPayload(
-                batch = savedBatch,
-                entries = entries,
-                allAssignedHotNumbers = allHot.map { it.nfcId },
-                pendingHotNumbers = pendingHot,
-                hotNumbersNotInColumn = hotNotInColumn,
-                notesByNfcId = notesMap,
-                relatedLogs = relatedLogs
-            )
+        return SaveBatchOutcome(
+            batchId = batchId,
+            sessionId = sessionId,
+            pairIndex = pairIndex
         )
+    }
 
-        when (csvResult) {
-            is CsvExportResult.Exported -> {
-                db.batchDao().markCsvExported(batchId, true)
-                addLog(
-                    level = LogLevel.INFO,
-                    category = LogCategory.CSV,
-                    batchId = batchId,
-                    side = side,
-                    message = "CSV actualizado (${csvResult.rowsWritten} filas) en ${csvResult.filePath}"
-                )
+    suspend fun buildSessionExportPreview(
+        currentLeftSlots: List<ColumnSlot>,
+        currentRightSlots: List<ColumnSlot>
+    ): SessionExportPreview {
+        val sessionId = prefs.getCurrentSessionId()
+        val savedLeft = db.batchDao().countBatchesForSessionSide(sessionId, ColumnSide.LEFT.csvCode)
+        val savedRight = db.batchDao().countBatchesForSessionSide(sessionId, ColumnSide.RIGHT.csvCode)
+
+        val occupiedLeft = currentLeftSlots.filter { it.isOccupied }
+        val occupiedRight = currentRightSlots.filter { it.isOccupied }
+
+        val activeEmpty = buildList {
+            occupiedLeft.filter { !it.hasValidManualNumber }.forEach {
+                add("Izq Pos.${it.position} (ID #${it.nfcId})")
             }
-            is CsvExportResult.Failed -> addLog(
-                level = LogLevel.ALERTA,
-                category = LogCategory.CSV,
-                batchId = batchId,
-                side = side,
-                message = "Error al exportar CSV: ${csvResult.errorMessage}"
-            )
-            CsvExportResult.DisabledByConfig -> {
-                // Silencioso por configuración (ENABLE_CSV_EXPORT = false)
+            occupiedRight.filter { !it.hasValidManualNumber }.forEach {
+                add("Der Pos.${it.position} (ID #${it.nfcId})")
             }
         }
 
-        return DispatchBatchOutcome(
-            batchId = batchId,
-            pairIndex = pairIndex,
-            csvResult = csvResult
+        val totalLeft = savedLeft + if (occupiedLeft.isNotEmpty()) 1 else 0
+        val totalRight = savedRight + if (occupiedRight.isNotEmpty()) 1 else 0
+
+        return SessionExportPreview(
+            sessionId = sessionId,
+            savedLeftBatches = savedLeft,
+            savedRightBatches = savedRight,
+            activeLeftCount = occupiedLeft.size,
+            activeRightCount = occupiedRight.size,
+            activeEmptyManualSummary = activeEmpty,
+            totalPairsToExport = maxOf(totalLeft, totalRight),
+            previewFileName = CsvExporter.buildDatedFileName()
+        )
+    }
+
+    /**
+     * Exporta TODAS las parejas de columnas (tandas previas de la sesión + lo actualmente en pantalla
+     * si tiene tags escaneados) dentro de un único archivo CSV fechado en Descargas/NFCRTS/.
+     */
+    suspend fun exportFullSession(
+        currentLeftSlots: List<ColumnSlot>,
+        currentRightSlots: List<ColumnSlot>,
+        startNewSessionAfterExport: Boolean
+    ): ExportSessionOutcome {
+        val sessionId = prefs.getCurrentSessionId()
+        val enabled = prefs.isCsvExportEnabled()
+        if (!enabled) {
+            return ExportSessionOutcome(
+                csvResult = CsvExportResult.DisabledByConfig,
+                includedActiveLeft = false,
+                includedActiveRight = false,
+                newSessionId = sessionId
+            )
+        }
+
+        val hasActiveLeft = currentLeftSlots.any { it.isOccupied }
+        val hasActiveRight = currentRightSlots.any { it.isOccupied }
+
+        // Incluir las columnas actualmente llenas en pantalla como la última tanda de la sesión
+        if (hasActiveLeft) {
+            saveColumnBatch(ColumnSide.LEFT, currentLeftSlots, sessionId)
+        }
+        if (hasActiveRight) {
+            saveColumnBatch(ColumnSide.RIGHT, currentRightSlots, sessionId)
+        }
+
+        val sessionBatches = db.batchDao().getBatchesForSession(sessionId)
+        if (sessionBatches.isEmpty()) {
+            return ExportSessionOutcome(
+                csvResult = CsvExportResult.NothingToExport,
+                includedActiveLeft = false,
+                includedActiveRight = false,
+                newSessionId = sessionId
+            )
+        }
+
+        val allHot = db.hotNumberDao().getAll()
+        val allAssignedHotIds = allHot.map { it.nfcId }
+        val pendingHotIds = allHot.filter { !it.scannedInSession }.map { it.nfcId }
+
+        val earliestBatchMillis = sessionBatches.minOf { it.createdAtMillis } - 3_600_000L
+        val sessionLogs = db.logDao().getLogsSince(earliestBatchMillis.coerceAtLeast(0L))
+
+        val entriesByBatchId = sessionBatches.associate { batch ->
+            batch.id to db.batchDao().getEntriesForBatch(batch.id)
+        }
+        val allIdsInSession = entriesByBatchId.values.flatten().map { it.nfcId }.distinct()
+        val notesMap = getNotesForIds(allIdsInSession)
+
+        val payloads = sessionBatches.map { batch ->
+            val entries = entriesByBatchId[batch.id].orEmpty()
+            val idsInThisBatch = entries.map { it.nfcId }.toSet()
+            val notInColumn = allAssignedHotIds.filter { it !in idsInThisBatch }
+            val batchLogs = sessionLogs.filter { log ->
+                log.batchId == batch.id || (log.nfcId != null && log.nfcId in idsInThisBatch) ||
+                    (log.batchId == null && (log.side == null || log.side == batch.side))
+            }
+
+            CsvBatchPayload(
+                batch = batch,
+                entries = entries,
+                allAssignedHotNumbers = allAssignedHotIds,
+                pendingHotNumbers = pendingHotIds,
+                hotNumbersNotInColumn = notInColumn,
+                notesByNfcId = notesMap,
+                relatedLogs = batchLogs
+            )
+        }
+
+        val csvResult = CsvExporter.exportSessionIfEnabled(
+            context = context,
+            batches = payloads,
+            isEnabled = true
+        )
+
+        var nextSessionId = sessionId
+        when (csvResult) {
+            is CsvExportResult.Exported -> {
+                db.batchDao().markSessionCsvExported(sessionId, true)
+                addLog(
+                    level = LogLevel.INFO,
+                    category = LogCategory.CSV,
+                    message = "Sesión #$sessionId exportada (${csvResult.batchesIncluded} tandas, ${csvResult.rowsWritten} filas) en ${csvResult.filePath}"
+                )
+                if (startNewSessionAfterExport) {
+                    nextSessionId = prefs.incrementSessionId()
+                }
+            }
+            is CsvExportResult.Failed -> {
+                addLog(
+                    level = LogLevel.ALERTA,
+                    category = LogCategory.CSV,
+                    message = "Error al exportar CSV de Sesión #$sessionId: ${csvResult.errorMessage}"
+                )
+            }
+            else -> Unit
+        }
+
+        return ExportSessionOutcome(
+            csvResult = csvResult,
+            includedActiveLeft = hasActiveLeft,
+            includedActiveRight = hasActiveRight,
+            newSessionId = nextSessionId
         )
     }
 }

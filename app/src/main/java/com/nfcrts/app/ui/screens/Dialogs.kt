@@ -47,6 +47,7 @@ import com.nfcrts.app.data.local.ScheduledReminderEntity
 import com.nfcrts.app.model.ColumnReviewSummary
 import com.nfcrts.app.model.ColumnSide
 import com.nfcrts.app.model.ColumnSlot
+import com.nfcrts.app.model.SessionExportPreview
 import com.nfcrts.app.ui.theme.NfcrtsColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -198,11 +199,7 @@ fun ColumnReviewDialog(
                 }
 
                 Text(
-                    text = if (FeatureConfig.ENABLE_CSV_EXPORT) {
-                        "Exportación CSV: ACTIVA (se agregará al archivo)."
-                    } else {
-                        "Exportación CSV: desactivada en config (se guarda en BD local)."
-                    },
+                    text = "Al confirmar se guarda esta tanda en la sesión actual y se vacía la columna. Usa \"Exportar\" para generar el CSV completo.",
                     color = NfcrtsColors.TextMuted,
                     fontSize = 11.sp
                 )
@@ -234,14 +231,13 @@ fun ColumnReviewDialog(
 @Composable
 fun NotesDialog(
     side: ColumnSide,
-    columnSlots: List<ColumnSlot>,
+    listedIds: List<Int>,
     initialId: Int?,
     allNotes: List<NumberNoteEntity>,
     onAddNote: (Int, String) -> Unit,
     onDeleteNote: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val listedIds = remember(columnSlots) { columnSlots.mapNotNull { it.nfcId } }
     var idInput by remember(initialId, listedIds) {
         mutableStateOf((initialId ?: listedIds.firstOrNull())?.toString().orEmpty())
     }
@@ -393,14 +389,13 @@ fun NotesDialog(
 @Composable
 fun ReminderDialog(
     side: ColumnSide,
-    columnSlots: List<ColumnSlot>,
+    listedIds: List<Int>,
     initialId: Int?,
     allReminders: List<ScheduledReminderEntity>,
     onSchedule: (Int, String, String, Long) -> Unit,
     onDeleteReminder: (ScheduledReminderEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val listedIds = remember(columnSlots) { columnSlots.mapNotNull { it.nfcId } }
     var idInput by remember(initialId, listedIds) {
         mutableStateOf((initialId ?: listedIds.firstOrNull())?.toString().orEmpty())
     }
@@ -574,6 +569,118 @@ fun ReminderDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cerrar", color = NfcrtsColors.TextPrimary)
+            }
+        }
+    )
+}
+
+/**
+ * Diálogo de confirmación para el botón "Exportar".
+ * Muestra todas las tandas acumuladas de la sesión + columnas activas en pantalla
+ * que se empaquetarán juntas en un único CSV fechado en Descargas/NFCRTS/.
+ */
+@Composable
+fun ExportSessionDialog(
+    preview: SessionExportPreview,
+    onDismiss: () -> Unit,
+    onExportAndNewSession: () -> Unit,
+    onExportKeepSession: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NfcrtsColors.Surface,
+        titleContentColor = NfcrtsColors.TextPrimary,
+        textContentColor = NfcrtsColors.TextSecondary,
+        title = {
+            Text(
+                text = "Exportar CSV · Sesión #${preview.sessionId}",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Se exportarán ${preview.totalPairsToExport} pareja(s) de columnas en un único archivo CSV:",
+                    color = NfcrtsColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "• Tandas guardadas con Siguiente: Izq ${preview.savedLeftBatches} · Der ${preview.savedRightBatches}",
+                    fontSize = 12.sp
+                )
+                if (preview.activeLeftCount > 0 || preview.activeRightCount > 0) {
+                    Text(
+                        text = "• En pantalla ahora (se incluirán como última tanda): Izq ${preview.activeLeftCount} tags · Der ${preview.activeRightCount} tags",
+                        color = NfcrtsColors.TextPrimary,
+                        fontSize = 12.sp
+                    )
+                }
+
+                if (preview.activeEmptyManualSummary.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(NfcrtsColors.SurfaceElevated, RoundedCornerShape(6.dp))
+                            .border(1.dp, NfcrtsColors.BorderActive, RoundedCornerShape(6.dp))
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = "AVISO: Hay campos vacíos en pantalla",
+                            color = NfcrtsColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = preview.activeEmptyManualSummary.joinToString(", ") +
+                                ". Se registrará un log ALERTA al exportar.",
+                            color = NfcrtsColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = NfcrtsColors.BorderMuted)
+
+                Text(
+                    text = "Archivo destino:\nDescargas/NFCRTS/${preview.previewFileName}",
+                    color = NfcrtsColors.TextMuted,
+                    fontSize = 11.sp
+                )
+
+                Button(
+                    onClick = onExportAndNewSession,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NfcrtsColors.GreenButton,
+                        contentColor = NfcrtsColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Exportar y empezar nueva sesión", fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = onExportKeepSession,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NfcrtsColors.GrayButton,
+                        contentColor = NfcrtsColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Exportar y mantener sesión actual")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar", color = NfcrtsColors.TextSecondary)
             }
         }
     )

@@ -1,13 +1,11 @@
 package com.nfcrts.app.data.csv
 
-import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
-import com.nfcrts.app.config.FeatureConfig
 import com.nfcrts.app.data.local.AppLogEntity
 import com.nfcrts.app.data.local.BatchEntity
 import com.nfcrts.app.data.local.BatchEntryEntity
@@ -18,7 +16,13 @@ import java.util.Locale
 
 sealed class CsvExportResult {
     data object DisabledByConfig : CsvExportResult()
-    data class Exported(val filePath: String, val rowsWritten: Int) : CsvExportResult()
+    data object NothingToExport : CsvExportResult()
+    data class Exported(
+        val filePath: String,
+        val fileName: String,
+        val rowsWritten: Int,
+        val batchesIncluded: Int
+    ) : CsvExportResult()
     data class Failed(val errorMessage: String) : CsvExportResult()
 }
 
@@ -35,11 +39,10 @@ data class CsvBatchPayload(
 /**
  * Exportador CSV tabular estándar (RFC-4180, UTF-8 con BOM para Excel y herramientas de datos).
  *
- * - Guarda en la carpeta pública **Descargas/NFCRTS/nfcrts_registros.csv** usando
- *   `MediaStore.Downloads` en Android 10+ (sin permisos invasivos de almacenamiento),
- *   para poder moverlo o compartirlo fácilmente como documento.
+ * - Exporta TODAS las parejas de columnas (IZQUIERDA / DERECHA) acumuladas en la sesión
+ *   dentro de un único archivo fechado: `Descargas/NFCRTS/nfcrts_YYYY-MM-DD_HH-mm-ss.csv`.
+ * - Usa `MediaStore.Downloads` en Android 10+ (sin permisos invasivos de almacenamiento).
  * - Incluye protección contra inyección de fórmulas en celdas de texto al abrirse en Excel.
- * - La escritura a disco está protegida por `FeatureConfig.ENABLE_CSV_EXPORT`.
  */
 object CsvExporter {
 
@@ -48,8 +51,9 @@ object CsvExporter {
 
     val HEADERS: List<String> = listOf(
         "fecha_hora",
-        "id_tanda",
+        "sesion",
         "par_tanda",
+        "id_tanda",
         "lado",
         "posicion_fisica",
         "id_nfc",
@@ -64,26 +68,38 @@ object CsvExporter {
         "logs_generales_alertas"
     )
 
-    fun exportBatchIfEnabled(
+    fun buildDatedFileName(timestampMillis: Long = System.currentTimeMillis()): String {
+        val fmt = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
+        return "nfcrts_${fmt.format(Date(timestampMillis))}.csv"
+    }
+
+    fun exportSessionIfEnabled(
         context: Context,
-        payload: CsvBatchPayload,
-        isEnabled: Boolean = FeatureConfig.ENABLE_CSV_EXPORT
+        batches: List<CsvBatchPayload>,
+        isEnabled: Boolean,
+        timestampMillis: Long = System.currentTimeMillis()
     ): CsvExportResult {
         if (!isEnabled) {
             return CsvExportResult.DisabledByConfig
         }
+        if (batches.isEmpty()) {
+            return CsvExportResult.NothingToExport
+        }
 
         return try {
-            val lines = formatBatchRows(payload)
+            val fileName = buildDatedFileName(timestampMillis)
+            val lines = formatSessionRows(batches)
             val savedLocation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                appendToDownloadsMediaStore(context, lines)
+                writeNewFileToDownloadsMediaStore(context, fileName, lines)
             } else {
-                appendToLegacyDownloadsFolder(context, lines)
+                writeNewFileToLegacyDownloads(context, fileName, lines)
             }
 
             CsvExportResult.Exported(
                 filePath = savedLocation,
-                rowsWritten = lines.size
+                fileName = fileName,
+                rowsWritten = lines.size,
+                batchesIncluded = batches.size
             )
         } catch (e: Exception) {
             CsvExportResult.Failed(e.message ?: "Error al escribir archivo CSV")
@@ -91,74 +107,67 @@ object CsvExporter {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun appendToDownloadsMediaStore(context: Context, lines: List<String>): String {
+    private fun writeNewFileToDownloadsMediaStore(
+        context: Context,
+        fileName: String,
+        lines: List<String>
+    ): String {
         val resolver = context.contentResolver
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
         val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$SUBFOLDER/"
-        val displayName = FeatureConfig.CSV_FILENAME
 
-        // Buscar si el archivo ya existe en Descargas/NFCRTS/
-        var existingUri: android.net.Uri? = null
-        var existingSize = 0L
-
-        val projection = arrayOf(
-            MediaStore.MediaColumns._ID,
-            MediaStore.MediaColumns.SIZE
-        )
-        val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
-        val selectionArgs = arrayOf(displayName, relativePath)
-
-        resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
-                existingUri = ContentUris.withAppendedId(collection, cursor.getLong(idCol))
-                existingSize = cursor.getLong(sizeCol)
-            }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
         }
 
-        val targetUri = existingUri ?: run {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-            }
-            resolver.insert(collection, values)
-                ?: throw IllegalStateException("No se pudo crear archivo CSV en Descargas")
-        }
+        val targetUri = resolver.insert(collection, values)
+            ?: throw IllegalStateException("No se pudo crear $fileName en Descargas")
 
-        val needsHeader = existingUri == null || existingSize == 0L
-        val openMode = if (needsHeader) "w" else "wa"
-
-        resolver.openOutputStream(targetUri, openMode)?.use { out ->
-            if (needsHeader) {
-                out.write(UTF8_BOM)
-                out.write((HEADERS.joinToString(",") + "\r\n").toByteArray(Charsets.UTF_8))
-            }
+        resolver.openOutputStream(targetUri, "w")?.use { out ->
+            out.write(UTF8_BOM)
+            out.write((HEADERS.joinToString(",") + "\r\n").toByteArray(Charsets.UTF_8))
             lines.forEach { line ->
                 out.write((line + "\r\n").toByteArray(Charsets.UTF_8))
             }
             out.flush()
         } ?: throw IllegalStateException("No se pudo abrir flujo de escritura en Descargas")
 
-        return "Descargas/$SUBFOLDER/$displayName"
+        return "Descargas/$SUBFOLDER/$fileName"
     }
 
-    private fun appendToLegacyDownloadsFolder(context: Context, lines: List<String>): String {
+    private fun writeNewFileToLegacyDownloads(
+        context: Context,
+        fileName: String,
+        lines: List<String>
+    ): String {
         val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             ?: context.filesDir
         val exportDir = File(baseDir, SUBFOLDER).apply { mkdirs() }
-        val csvFile = File(exportDir, FeatureConfig.CSV_FILENAME)
+        val csvFile = File(exportDir, fileName)
 
-        val fileExists = csvFile.exists() && csvFile.length() > 0L
-        if (!fileExists) {
-            csvFile.writeBytes(UTF8_BOM)
-            csvFile.appendText(HEADERS.joinToString(",") + "\r\n", Charsets.UTF_8)
-        }
+        csvFile.writeBytes(UTF8_BOM)
+        csvFile.appendText(HEADERS.joinToString(",") + "\r\n", Charsets.UTF_8)
         lines.forEach { line ->
             csvFile.appendText(line + "\r\n", Charsets.UTF_8)
         }
         return csvFile.absolutePath
+    }
+
+    /**
+     * Ordena todas las tandas de la sesión por pareja (par_tanda 1, 2, 3, 4...),
+     * colocando IZQUIERDA antes de DERECHA en cada pareja, y concatena todas sus filas.
+     */
+    fun formatSessionRows(batches: List<CsvBatchPayload>): List<String> {
+        val ordered = batches.sortedWith(
+            compareBy<CsvBatchPayload>(
+                { it.batch.pairIndex },
+                { if (it.batch.side == "IZQUIERDA") 0 else 1 },
+                { it.batch.createdAtMillis }
+            )
+        )
+        return ordered.flatMap { formatBatchRows(it) }
     }
 
     fun formatBatchRows(payload: CsvBatchPayload): List<String> {
@@ -173,12 +182,13 @@ object CsvExporter {
             .filter { it.nfcId == null || it.level == "ALERTA" || it.category == "DUPLICADO" }
             .joinToString(" | ") { "[${it.level}/${it.category}] ${it.message}" }
 
-        // Si la tanda se despacha con 0 elementos, igual dejamos 1 fila resumen con trazabilidad
+        // Si la tanda se despacha con 0 elementos, dejamos 1 fila resumen con trazabilidad
         if (payload.entries.isEmpty()) {
             val emptyRow = listOf(
                 escapeCsv(batchTimestamp),
-                escapeCsv(payload.batch.id.toString()),
+                escapeCsv(payload.batch.sessionId.toString()),
                 escapeCsv(payload.batch.pairIndex.toString()),
+                escapeCsv(payload.batch.id.toString()),
                 escapeCsv(payload.batch.side),
                 "0",
                 "",
@@ -195,7 +205,7 @@ object CsvExporter {
             return listOf(emptyRow.joinToString(","))
         }
 
-        return payload.entries.map { entry ->
+        return payload.entries.sortedBy { it.position }.map { entry ->
             val individualLogsStr = payload.relatedLogs
                 .filter { it.nfcId == entry.nfcId }
                 .joinToString(" | ") { "[${it.level}/${it.category}] ${it.message}" }
@@ -205,9 +215,10 @@ object CsvExporter {
 
             val row = listOf(
                 escapeCsv(batchTimestamp),
-                escapeCsv(payload.batch.id.toString()),
+                escapeCsv(payload.batch.sessionId.toString()),
                 escapeCsv(payload.batch.pairIndex.toString()),
-                escapeCsv(payload.batch.side),
+                escapeCsv(payload.batch.id.toString()),
+                escapeCsv(entry.side),
                 escapeCsv(entry.position.toString()),
                 escapeCsv(entry.nfcId.toString()),
                 // valor_manual permite decimales negativos legítimos (-3.25), ya validados

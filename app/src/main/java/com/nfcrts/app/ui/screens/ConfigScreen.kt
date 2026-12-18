@@ -16,12 +16,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,11 +38,19 @@ import com.nfcrts.app.ui.theme.NfcrtsColors
 @Composable
 fun ConfigScreen(
     activeSide: ColumnSide,
+    csvExportEnabled: Boolean,
+    currentSessionId: Int,
     batches: List<BatchEntity>,
+    onToggleCsvExport: (Boolean) -> Unit,
     onSimulateScan: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var simulatedId by remember { mutableStateOf("") }
+    val sessionBatches = remember(batches, currentSessionId) {
+        batches.filter { it.sessionId == currentSessionId }
+    }
+    val sessionLeft = sessionBatches.count { it.side == ColumnSide.LEFT.csvCode }
+    val sessionRight = sessionBatches.count { it.side == ColumnSide.RIGHT.csvCode }
 
     Column(
         modifier = modifier
@@ -56,15 +67,55 @@ fun ConfigScreen(
             fontWeight = FontWeight.Bold
         )
 
-        InfoCard(
-            title = "Exportación CSV (FeatureConfig.kt)",
-            lines = listOf(
-                "Estado actual: " + if (FeatureConfig.ENABLE_CSV_EXPORT) "ACTIVADO (true)" else "DESACTIVADO (false)",
-                "Archivo destino: Descargas/NFCRTS/${FeatureConfig.CSV_FILENAME}",
-                "Para activar la escritura en CSV, cambia ENABLE_CSV_EXPORT = true en FeatureConfig.kt y recompila.",
-                "Tandas guardadas en BD local: ${batches.size}"
+        // Interruptor en caliente para activar/desactivar exportación CSV sin recompilar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NfcrtsColors.Surface, RoundedCornerShape(8.dp))
+                .border(1.dp, NfcrtsColors.BorderMuted, RoundedCornerShape(8.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Exportación CSV (Descargas)",
+                        color = NfcrtsColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (csvExportEnabled) "ACTIVADA — usa el botón Exportar" else "DESACTIVADA — solo guarda en BD local",
+                        color = NfcrtsColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Switch(
+                    checked = csvExportEnabled,
+                    onCheckedChange = onToggleCsvExport,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = NfcrtsColors.TextPrimary,
+                        checkedTrackColor = NfcrtsColors.GreenButton,
+                        uncheckedThumbColor = NfcrtsColors.TextSecondary,
+                        uncheckedTrackColor = NfcrtsColors.CellBackground
+                    )
+                )
+            }
+            Text(
+                text = "• Destino: Descargas/NFCRTS/nfcrts_YYYY-MM-DD_HH-mm-ss.csv",
+                color = NfcrtsColors.TextSecondary,
+                fontSize = 12.sp
             )
-        )
+            Text(
+                text = "• Sesión activa #$currentSessionId: Izq $sessionLeft tanda(s) · Der $sessionRight tanda(s) (Total histórico: ${batches.size})",
+                color = NfcrtsColors.TextSecondary,
+                fontSize = 12.sp
+            )
+        }
 
         InfoCard(
             title = "NFC (NTAG213 / NTAG215)",
@@ -77,7 +128,6 @@ fun ConfigScreen(
 
         HorizontalDivider(color = NfcrtsColors.BorderMuted)
 
-        // Utilidad de prueba para simular lecturas NFC sin tag físico a la mano
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -93,7 +143,7 @@ fun ConfigScreen(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Envía un ID simulado (0-800) hacia la columna activa actual (${activeSide.label}) para probar la cola, duplicados y revisión sin acercar un tag físico.",
+                text = "Envía un ID simulado (0-800) hacia la columna activa actual (${activeSide.label}) para probar la cola, duplicados, tandas y exportación.",
                 color = NfcrtsColors.TextSecondary,
                 fontSize = 12.sp
             )

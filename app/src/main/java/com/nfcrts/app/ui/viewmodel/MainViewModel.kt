@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.nfcrts.app.data.csv.CsvExportResult
 import com.nfcrts.app.data.local.AppDatabase
 import com.nfcrts.app.data.local.AppLogEntity
+import com.nfcrts.app.data.local.AppPreferences
 import com.nfcrts.app.data.local.BatchEntity
 import com.nfcrts.app.data.local.HotNumberEntity
 import com.nfcrts.app.data.local.NumberNoteEntity
@@ -21,6 +22,7 @@ import com.nfcrts.app.model.NfcScanPayload
 import com.nfcrts.app.model.QueueInsertResult
 import com.nfcrts.app.model.ScanOverlayState
 import com.nfcrts.app.model.ScanQueueEngine
+import com.nfcrts.app.model.SessionExportPreview
 import com.nfcrts.app.nfc.NfcTagParser
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -54,23 +56,33 @@ data class MainUiState(
     val rightSlots: List<ColumnSlot> = ScanQueueEngine.emptyColumn(),
     val overlay: ScanOverlayState? = null,
     val reviewDialog: ColumnReviewSummary? = null,
+    val exportDialog: SessionExportPreview? = null,
     val notesDialogSide: ColumnSide? = null,
     val notesDialogInitialId: Int? = null,
     val reminderDialogSide: ColumnSide? = null,
     val reminderDialogInitialId: Int? = null,
     val statusMessage: String? = null,
     val nfcAvailable: Boolean = true,
-    val nfcEnabled: Boolean = true
+    val nfcEnabled: Boolean = true,
+    val csvExportEnabled: Boolean = false,
+    val currentSessionId: Int = 1
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val prefs = AppPreferences(application.applicationContext)
     private val repository = NfcrtsRepository(
         context = application.applicationContext,
-        db = AppDatabase.getInstance(application.applicationContext)
+        db = AppDatabase.getInstance(application.applicationContext),
+        prefs = prefs
     )
 
-    private val _uiState = MutableStateFlow(MainUiState())
+    private val _uiState = MutableStateFlow(
+        MainUiState(
+            csvExportEnabled = repository.isCsvExportEnabled(),
+            currentSessionId = repository.getCurrentSessionId()
+        )
+    )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private val _hapticEvents = MutableSharedFlow<HapticSignal>(extraBufferCapacity = 4)
@@ -91,14 +103,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val batches: StateFlow<List<BatchEntity>> = repository.batchesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private var leftStartedAtMillis: Long = System.currentTimeMillis()
-    private var rightStartedAtMillis: Long = System.currentTimeMillis()
     private var overlayDismissJob: Job? = null
     private var lastPhysicalUid: String? = null
     private var lastPhysicalScanMillis: Long = 0L
 
     fun setNfcStatus(available: Boolean, enabled: Boolean) {
         _uiState.update { it.copy(nfcAvailable = available, nfcEnabled = enabled) }
+    }
+
+    fun setCsvExportEnabled(enabled: Boolean) {
+        repository.setCsvExportEnabled(enabled)
+        _uiState.update {
+            it.copy(
+                csvExportEnabled = enabled,
+                statusMessage = if (enabled) "Exportación CSV activada" else "Exportación CSV desactivada"
+            )
+        }
+        viewModelScope.launch {
+            repository.addLog(
+                level = LogLevel.INFO,
+                category = LogCategory.SISTEMA,
+                message = "Exportación CSV cambiada en Config a: ${if (enabled) "ACTIVADA" else "DESACTIVADA"}"
+            )
+        }
     }
 
     fun navigateTo(screen: AppScreen) {
@@ -114,9 +141,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return if (side == ColumnSide.LEFT) state.leftSlots else state.rightSlots
     }
 
+    fun allActiveOccupiedIds(prioritizeSide: ColumnSide): List<Int> {
+        val state = _uiState.value
+        val first = if (prioritizeSide == ColumnSide.LEFT) state.leftSlots else state.rightSlots
+        val second = if (prioritizeSide == ColumnSide.LEFT) state.rightSlots else state.leftSlots
+        return (first.mapNotNull { it.nfcId } + second.mapNotNull { it.nfcId }).distinct()
+    }
+
     fun onNfcTagScanned(payload: NfcScanPayload) {
         val now = System.currentTimeMillis()
-        // Filtro anti-rebote de antena NFC (800ms) solo para UIDs físicos reales
         if (payload.uidHex.isNotBlank() && payload.uidHex != "SIMULADO") {
             if (payload.uidHex == lastPhysicalUid && (now - lastPhysicalScanMillis) < 800L) {
                 return
@@ -249,7 +282,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateManualValue(side: ColumnSide, position: Int, rawInput: String) {
-        // Permite únicamente dígitos y un único separador decimal ('.' o ',') más signo '-' opcional
         val filtered = sanitizeDecimalInput(rawInput)
         updateSlot(side, position) { it.copy(manualValue = filtered) }
     }
@@ -283,9 +315,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    fun showStatusMessage(message: String) {
+        _uiState.update { it.copy(statusMessage = message) }
+    }
+
     /**
-     * Abre el resumen de revisión de columna antes de cerrar/limpiar con "Siguiente".
-     * Aquí se muestra la información extra sobre números calientes y se advierte sobre campos vacíos.
+     * Botón verde "Siguiente": abre revisión de columna (vacíos + info de números calientes)
+     * para guardar esa tanda de 6 en la sesión actual y vaciar la columna.
      */
     fun requestColumnNext(side: ColumnSide) {
         viewModelScope.launch {
@@ -343,33 +379,102 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val summary = _uiState.value.reviewDialog ?: return
         val side = summary.side
         val currentSlots = slotsFor(side)
-        val startedAt = if (side == ColumnSide.LEFT) leftStartedAtMillis else rightStartedAtMillis
 
         _uiState.update { it.copy(reviewDialog = null) }
 
         viewModelScope.launch {
-            val outcome = repository.dispatchColumnBatch(
+            val outcome = repository.saveColumnBatch(
                 side = side,
-                slots = currentSlots,
-                columnStartedAtMillis = startedAt
+                slots = currentSlots
             )
 
-            val now = System.currentTimeMillis()
             if (side == ColumnSide.LEFT) {
-                leftStartedAtMillis = now
                 _uiState.update { it.copy(leftSlots = ScanQueueEngine.emptyColumn()) }
             } else {
-                rightStartedAtMillis = now
                 _uiState.update { it.copy(rightSlots = ScanQueueEngine.emptyColumn()) }
             }
 
-            val csvNote = when (outcome.csvResult) {
-                is CsvExportResult.Exported -> " + CSV actualizado"
-                is CsvExportResult.Failed -> " (Error CSV: ${outcome.csvResult.errorMessage})"
-                CsvExportResult.DisabledByConfig -> " (CSV desactivado en config)"
-            }
             _uiState.update {
-                it.copy(statusMessage = "Tanda #${outcome.pairIndex} ${side.label} guardada$csvNote")
+                it.copy(
+                    statusMessage = "Tanda #${outcome.pairIndex} (${side.label}) guardada en Sesión #${outcome.sessionId}"
+                )
+            }
+        }
+    }
+
+    /**
+     * Botón gris pequeño "Exportar": revisa el toggle de Config y abre resumen
+     * con TODAS las parejas de columnas acumuladas en la sesión actual + las activas en pantalla.
+     */
+    fun requestExportSession() {
+        if (!_uiState.value.csvExportEnabled) {
+            _uiState.update {
+                it.copy(statusMessage = "Exportación CSV desactivada. Actívala en la pestaña Config.")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            val state = _uiState.value
+            val preview = repository.buildSessionExportPreview(
+                currentLeftSlots = state.leftSlots,
+                currentRightSlots = state.rightSlots
+            )
+            if (!preview.hasAnythingToExport) {
+                _uiState.update {
+                    it.copy(statusMessage = "No hay tandas ni tags escaneados en la sesión actual para exportar.")
+                }
+                return@launch
+            }
+            _uiState.update { it.copy(exportDialog = preview) }
+        }
+    }
+
+    fun dismissExportDialog() {
+        _uiState.update { it.copy(exportDialog = null) }
+    }
+
+    fun confirmExportSession(startNewSessionAfterExport: Boolean) {
+        val state = _uiState.value
+        _uiState.update { it.copy(exportDialog = null) }
+
+        viewModelScope.launch {
+            val outcome = repository.exportFullSession(
+                currentLeftSlots = state.leftSlots,
+                currentRightSlots = state.rightSlots,
+                startNewSessionAfterExport = startNewSessionAfterExport
+            )
+
+            when (val res = outcome.csvResult) {
+                is CsvExportResult.Exported -> {
+                    _uiState.update { current ->
+                        current.copy(
+                            leftSlots = if (outcome.includedActiveLeft || startNewSessionAfterExport) {
+                                ScanQueueEngine.emptyColumn()
+                            } else current.leftSlots,
+                            rightSlots = if (outcome.includedActiveRight || startNewSessionAfterExport) {
+                                ScanQueueEngine.emptyColumn()
+                            } else current.rightSlots,
+                            currentSessionId = outcome.newSessionId,
+                            statusMessage = "Exportado (${res.batchesIncluded} tandas): ${res.filePath}"
+                        )
+                    }
+                }
+                is CsvExportResult.Failed -> {
+                    _uiState.update {
+                        it.copy(statusMessage = "Error al exportar CSV: ${res.errorMessage}")
+                    }
+                }
+                CsvExportResult.DisabledByConfig -> {
+                    _uiState.update {
+                        it.copy(statusMessage = "Exportación CSV desactivada en Config.")
+                    }
+                }
+                CsvExportResult.NothingToExport -> {
+                    _uiState.update {
+                        it.copy(statusMessage = "Sin datos en la sesión actual para exportar.")
+                    }
+                }
             }
         }
     }

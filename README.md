@@ -1,23 +1,24 @@
 # NFCRTS — NFC Reader Tags for Software
 
-Aplicación Android nativa (**Kotlin + Jetpack Compose + Room + WorkManager**) de uso privado/experimental para leer etiquetas NFC **NTAG213 / NTAG215**, organizarlas en doble columna física, validar números calientes, gestionar notas/eventos y exportar registros a CSV en Descargas.
+Aplicación Android nativa (**Kotlin + Jetpack Compose + Room + WorkManager**) de uso privado/experimental para leer etiquetas NFC **NTAG213 / NTAG215**, organizarlas en doble columna física, validar números calientes, gestionar notas/eventos y exportar sesiones completas a CSV en Descargas.
 
 > ¿Quieres entender paso a paso cómo funciona todo el sistema (con diagramas)? Lee [How it works.md](How%20it%20works.md).
 
 ---
 
-## Descarga — Primera versión (`v1.0.0-exp`)
+## Descarga — Última versión (`v1.1.0-exp`)
 
 Descarga el APK firmado (`release`, `debuggable=false`) directamente desde la sección **Releases** de este repositorio:
-- Archivo: **`NFCRTS-v1.0.0-exp.apk`** (Android 8.0+ / API 26–35)
+- Archivo: **`NFCRTS-v1.1.0-exp.apk`** (Android 8.0+ / API 26–35)
+- Compatible con actualización directa sobre `v1.0.0-exp` (migración automática de BD `v1 → v2` sin perder datos).
 
 ### Instalar en Android
-1. Descarga `NFCRTS-v1.0.0-exp.apk` en tu teléfono.
+1. Descarga `NFCRTS-v1.1.0-exp.apk` en tu teléfono.
 2. Ábrelo desde *Archivos / Descargas* y permite *"Instalar apps desconocidas"* para tu navegador o gestor de archivos.
    *(Al ser una app privada fuera de Google Play Store, Google Play Protect puede mostrar el aviso estándar de desarrollador no reconocido; pulsa "Instalar de todos modos").*
 3. **Alternativa por USB (`adb`):**
    ```powershell
-   adb install -r NFCRTS-v1.0.0-exp.apk
+   adb install -r NFCRTS-v1.1.0-exp.apk
    ```
 
 ---
@@ -27,9 +28,9 @@ Descarga el APK firmado (`release`, `debuggable=false`) directamente desde la se
 - **Lectura NFC NTAG213 / NTAG215:** decodifica registros NDEF Texto (`0–800`) compatibles con *NFC Tools*, con confirmación por vibración + número en grande (letra blanca sobre gris oscuro) y filtro anti-rebote de `800 ms`.
 - **Doble columna paralela (Izquierda / Derecha):** 6 ubicaciones físicas fijas (`Posición 1` a `6`) en orden estricto FIFO (sin reordenar por valor) × 3 espacios (**ID NFC**, **Valor decimal**, **Campo futuro**).
 - **Bloqueo global de duplicados:** impide que un mismo ID exista dos veces en cualquiera de las dos columnas activas y deja registro `WARN`.
-- **Revisión al pulsar "Siguiente":** advierte si existen campos decimales vacíos o inválidos (registrando un log `ALERTA` si continúas) y muestra el resumen de **números calientes** detectados, notas y pendientes.
-- **Notas y eventos programados:** botones grises por columna para anotar observaciones por ID y agendar notificaciones locales con `WorkManager`.
-- **Persistencia local + CSV en Descargas:** guarda todo en SQLite (`Room`) y cuenta con exportador CSV tabular (RFC-4180 UTF-8 con BOM y protección contra inyección de fórmulas Excel) hacia `Descargas/NFCRTS/nfcrts_registros.csv`, desactivado por defecto en `FeatureConfig.ENABLE_CSV_EXPORT = false`.
+- **Botón verde `Siguiente` por tandas:** revisa espacios vacíos (generando `ALERTA` si continúas), muestra la info de **números calientes** detectados/pendientes, guarda esa tanda en la sesión actual y vacía la columna.
+- **Botón gris pequeño `Exportar` + interruptor en `Config`:** activa o desactiva la exportación CSV en caliente desde **Config** sin recompilar (apagado por defecto). Al tocar **Exportar**, junta **todas las parejas de columnas acumuladas en la sesión** (más lo activo en pantalla) en un único archivo fechado **`Descargas/NFCRTS/nfcrts_YYYY-MM-DD_HH-mm-ss.csv`** (RFC-4180 UTF-8 con BOM y protección contra inyección de fórmulas Excel).
+- **Notas y eventos programados:** botones grises para anotar observaciones por ID y agendar notificaciones locales con `WorkManager`.
 - **Privacidad y seguridad:** 100 % offline (sin permiso `INTERNET`), `allowBackup="false"`, `debuggable="false"`, sin permisos de almacenamiento invasivos ni `FOREGROUND_SERVICE`.
 
 ---

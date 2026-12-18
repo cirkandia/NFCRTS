@@ -19,9 +19,76 @@ class CsvExporterTest {
     }
 
     @Test
+    fun buildsDatedFilenameWithExpectedPattern() {
+        val name = CsvExporter.buildDatedFileName(1_766_000_000_000L)
+        assertTrue(name.matches(Regex("""nfcrts_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.csv""")))
+    }
+
+    @Test
+    fun formatsFourPairsOfSixColumnsIntoSingleOrderedSessionCsv() {
+        val payloads = mutableListOf<CsvBatchPayload>()
+        var batchIdCounter = 1L
+
+        // Simula 4 parejas de Izquierda + Derecha (3 "Siguiente" + 4a tanda al exportar), en orden mezclado
+        for (pair in listOf(3, 1, 4, 2)) {
+            for (side in listOf("DERECHA", "IZQUIERDA")) {
+                val bId = batchIdCounter++
+                val batch = BatchEntity(
+                    id = bId,
+                    sessionId = 1,
+                    pairIndex = pair,
+                    side = side,
+                    createdAtMillis = 1_766_000_000_000L + pair * 1000L,
+                    entryCount = 6,
+                    emptyManualCount = 0,
+                    csvExported = false
+                )
+                val entries = (1..6).map { pos ->
+                    val nfcId = pair * 100 + (if (side == "IZQUIERDA") 0 else 50) + pos
+                    BatchEntryEntity(
+                        id = bId * 10 + pos,
+                        batchId = bId,
+                        side = side,
+                        position = pos,
+                        nfcId = nfcId,
+                        manualValue = pos * 1.5,
+                        manualValueRaw = "${pos * 1.5}",
+                        futureField = "",
+                        wasHotNumber = false,
+                        tagUid = "UID-$nfcId",
+                        scannedAtMillis = batch.createdAtMillis
+                    )
+                }
+                payloads.add(
+                    CsvBatchPayload(
+                        batch = batch,
+                        entries = entries,
+                        allAssignedHotNumbers = emptyList(),
+                        pendingHotNumbers = emptyList(),
+                        hotNumbersNotInColumn = emptyList(),
+                        notesByNfcId = emptyMap(),
+                        relatedLogs = emptyList()
+                    )
+                )
+            }
+        }
+
+        val rows = CsvExporter.formatSessionRows(payloads)
+        // 4 parejas * 2 columnas * 6 filas = 48 filas en un solo CSV
+        assertEquals(48, rows.size)
+
+        // Verificar orden: Pareja 1 IZQUIERDA (0..5), Pareja 1 DERECHA (6..11), ..., Pareja 4 DERECHA (42..47)
+        assertTrue(rows[0].contains(",1,1,") && rows[0].contains(",IZQUIERDA,1,101,"))
+        assertTrue(rows[6].contains(",1,1,") && rows[6].contains(",DERECHA,1,151,"))
+        assertTrue(rows[47].contains(",1,4,") && rows[47].contains(",DERECHA,6,456,"))
+        assertEquals(CsvExporter.HEADERS.size, rows[0].split(",").size)
+    }
+
+    @Test
     fun formatsTabularRowsWithLeftRightPairAndLogs() {
         val batch = BatchEntity(
             id = 5L,
+            sessionId = 2,
             pairIndex = 2,
             side = "IZQUIERDA",
             createdAtMillis = 1_766_000_000_000L,
@@ -93,9 +160,9 @@ class CsvExporterTest {
         )
 
         assertEquals(2, rows.size)
-        assertTrue(rows[0].contains(",2,IZQUIERDA,1,42,12.75,,SI,42;300,300,300,\"Revisar, prioritario\","))
+        assertTrue(rows[0].contains(",2,2,5,IZQUIERDA,1,42,12.75,,SI,42;300,300,300,\"Revisar, prioritario\","))
         assertTrue(rows[0].contains("[INFO/SCAN] Escaneado ID #42"))
-        assertTrue(rows[1].contains(",2,IZQUIERDA,2,108,,obs,NO,42;300,300,300,"))
+        assertTrue(rows[1].contains(",2,2,5,IZQUIERDA,2,108,,obs,NO,42;300,300,300,"))
         assertTrue(rows[1].contains("[ALERTA/VACIO] Campo vacío en Pos.2"))
     }
 
@@ -103,6 +170,7 @@ class CsvExporterTest {
     fun emptyBatchEmitsSingleTraceabilityRowWithMatchingHeaderCount() {
         val batch = BatchEntity(
             id = 9L,
+            sessionId = 1,
             pairIndex = 3,
             side = "DERECHA",
             createdAtMillis = 1_766_000_000_000L,
@@ -123,7 +191,7 @@ class CsvExporterTest {
         )
         assertEquals(1, rows.size)
         assertEquals(CsvExporter.HEADERS.size, rows[0].split(",").size)
-        assertTrue(rows[0].contains(",3,DERECHA,0,,,,NO,15,15,15,"))
+        assertTrue(rows[0].contains(",1,3,9,DERECHA,0,,,,NO,15,15,15,"))
     }
 
     @Test

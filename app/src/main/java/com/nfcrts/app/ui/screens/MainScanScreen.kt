@@ -22,7 +22,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +56,7 @@ import com.nfcrts.app.ui.viewmodel.MainUiState
 @Composable
 fun MainScanScreen(
     uiState: MainUiState,
+    sessionBatchCount: Int,
     onSelectSide: (ColumnSide) -> Unit,
     onManualValueChange: (ColumnSide, Int, String) -> Unit,
     onFutureFieldChange: (ColumnSide, Int, String) -> Unit,
@@ -61,6 +64,8 @@ fun MainScanScreen(
     onPressNext: (ColumnSide) -> Unit,
     onPressNotes: (ColumnSide, Int?) -> Unit,
     onPressReminders: (ColumnSide, Int?) -> Unit,
+    onPressExport: () -> Unit,
+    onPressExtraFuture: () -> Unit,
     onDismissOverlay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -106,6 +111,10 @@ fun MainScanScreen(
                     title = "IZQUIERDA",
                     isActive = uiState.activeSide == ColumnSide.LEFT,
                     slots = uiState.leftSlots,
+                    primaryGrayLabel = "Notas",
+                    primaryGrayIcon = Icons.Default.EditNote,
+                    secondaryGrayLabel = if (sessionBatchCount > 0) "Exportar ($sessionBatchCount)" else "Exportar",
+                    secondaryGrayIcon = Icons.Default.Download,
                     onSelectColumn = { onSelectSide(ColumnSide.LEFT) },
                     onManualValueChange = { pos, value -> onManualValueChange(ColumnSide.LEFT, pos, value) },
                     onFutureFieldChange = { pos, value -> onFutureFieldChange(ColumnSide.LEFT, pos, value) },
@@ -117,8 +126,8 @@ fun MainScanScreen(
                         }
                     },
                     onPressNext = { onPressNext(ColumnSide.LEFT) },
-                    onPressNotes = { onPressNotes(ColumnSide.LEFT, null) },
-                    onPressReminders = { onPressReminders(ColumnSide.LEFT, null) },
+                    onPressPrimaryGray = { onPressNotes(ColumnSide.LEFT, null) },
+                    onPressSecondaryGray = onPressExport,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -127,6 +136,10 @@ fun MainScanScreen(
                     title = "DERECHA",
                     isActive = uiState.activeSide == ColumnSide.RIGHT,
                     slots = uiState.rightSlots,
+                    primaryGrayLabel = "Eventos",
+                    primaryGrayIcon = Icons.Default.NotificationsActive,
+                    secondaryGrayLabel = "Extra",
+                    secondaryGrayIcon = Icons.Default.MoreHoriz,
                     onSelectColumn = { onSelectSide(ColumnSide.RIGHT) },
                     onManualValueChange = { pos, value -> onManualValueChange(ColumnSide.RIGHT, pos, value) },
                     onFutureFieldChange = { pos, value -> onFutureFieldChange(ColumnSide.RIGHT, pos, value) },
@@ -138,8 +151,8 @@ fun MainScanScreen(
                         }
                     },
                     onPressNext = { onPressNext(ColumnSide.RIGHT) },
-                    onPressNotes = { onPressNotes(ColumnSide.RIGHT, null) },
-                    onPressReminders = { onPressReminders(ColumnSide.RIGHT, null) },
+                    onPressPrimaryGray = { onPressReminders(ColumnSide.RIGHT, null) },
+                    onPressSecondaryGray = onPressExtraFuture,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -232,13 +245,17 @@ private fun ColumnPanel(
     title: String,
     isActive: Boolean,
     slots: List<ColumnSlot>,
+    primaryGrayLabel: String,
+    primaryGrayIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    secondaryGrayLabel: String,
+    secondaryGrayIcon: androidx.compose.ui.graphics.vector.ImageVector,
     onSelectColumn: () -> Unit,
     onManualValueChange: (Int, String) -> Unit,
     onFutureFieldChange: (Int, String) -> Unit,
     onSlotIdClick: (ColumnSlot) -> Unit,
     onPressNext: () -> Unit,
-    onPressNotes: () -> Unit,
-    onPressReminders: () -> Unit,
+    onPressPrimaryGray: () -> Unit,
+    onPressSecondaryGray: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val occupiedCount = slots.count { it.isOccupied }
@@ -354,9 +371,9 @@ private fun ColumnPanel(
             )
         }
 
-        // Botón gris 1: Notas sobre números
+        // Botón gris 1: Notas (izq) / Eventos (der)
         Button(
-            onClick = onPressNotes,
+            onClick = onPressPrimaryGray,
             shape = RoundedCornerShape(6.dp),
             contentPadding = PaddingValues(vertical = 6.dp, horizontal = 6.dp),
             colors = ButtonDefaults.buttonColors(
@@ -365,37 +382,47 @@ private fun ColumnPanel(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp)
+                .height(40.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.EditNote,
+                imageVector = primaryGrayIcon,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
-            Text(text = "Notas", fontSize = 12.sp, maxLines = 1)
+            Text(text = primaryGrayLabel, fontSize = 12.sp, maxLines = 1)
         }
 
-        // Botón gris 2: Eventos / Notificaciones
-        Button(
-            onClick = onPressReminders,
-            shape = RoundedCornerShape(6.dp),
-            contentPadding = PaddingValues(vertical = 6.dp, horizontal = 6.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = NfcrtsColors.GrayButton,
-                contentColor = NfcrtsColors.TextPrimary
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp)
+        // Botón gris 2 (más pequeño): Exportar (izq) / Extra reservado (der)
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Default.NotificationsActive,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(text = "Eventos", fontSize = 12.sp, maxLines = 1)
+            Button(
+                onClick = onPressSecondaryGray,
+                shape = RoundedCornerShape(6.dp),
+                contentPadding = PaddingValues(vertical = 4.dp, horizontal = 8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NfcrtsColors.GrayButton,
+                    contentColor = NfcrtsColors.TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth(0.82f)
+                    .height(34.dp)
+            ) {
+                Icon(
+                    imageVector = secondaryGrayIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = secondaryGrayLabel,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

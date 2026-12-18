@@ -73,3 +73,17 @@ data class ScanOverlayState(
     val isErrorOrWarning: Boolean = false,
     val timestampMillis: Long = System.currentTimeMillis()
 )
+
+data class SessionExportPreview(
+    val sessionId: Int,
+    val savedLeftBatches: Int,
+    val savedRightBatches: Int,
+    val activeLeftCount: Int,
+    val activeRightCount: Int,
+    val activeEmptyManualSummary: List<String>,
+    val totalPairsToExport: Int,
+    val previewFileName: String
+) {
+    val hasAnythingToExport: Boolean
+        get() = savedLeftBatches > 0 || savedRightBatches > 0 || activeLeftCount > 0 || activeRightCount > 0
+}

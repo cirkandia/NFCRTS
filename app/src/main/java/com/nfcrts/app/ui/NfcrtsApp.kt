@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nfcrts.app.ui.screens.ColumnReviewDialog
 import com.nfcrts.app.ui.screens.ConfigScreen
+import com.nfcrts.app.ui.screens.ExportSessionDialog
 import com.nfcrts.app.ui.screens.HotlistScreen
 import com.nfcrts.app.ui.screens.LogsScreen
 import com.nfcrts.app.ui.screens.MainScanScreen
@@ -46,6 +47,9 @@ fun NfcrtsApp(viewModel: MainViewModel) {
     val batches by viewModel.batches.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val currentSessionBatchCount = remember(batches, uiState.currentSessionId) {
+        batches.count { it.sessionId == uiState.currentSessionId }
+    }
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage
@@ -82,6 +86,7 @@ fun NfcrtsApp(viewModel: MainViewModel) {
             when (uiState.currentScreen) {
                 AppScreen.MAIN -> MainScanScreen(
                     uiState = uiState,
+                    sessionBatchCount = currentSessionBatchCount,
                     onSelectSide = viewModel::selectActiveSide,
                     onManualValueChange = viewModel::updateManualValue,
                     onFutureFieldChange = viewModel::updateFutureField,
@@ -89,6 +94,10 @@ fun NfcrtsApp(viewModel: MainViewModel) {
                     onPressNext = viewModel::requestColumnNext,
                     onPressNotes = viewModel::openNotesDialog,
                     onPressReminders = viewModel::openReminderDialog,
+                    onPressExport = viewModel::requestExportSession,
+                    onPressExtraFuture = {
+                        viewModel.showStatusMessage("Espacio reservado para futura función")
+                    },
                     onDismissOverlay = viewModel::dismissOverlay
                 )
 
@@ -106,7 +115,10 @@ fun NfcrtsApp(viewModel: MainViewModel) {
 
                 AppScreen.CONFIG -> ConfigScreen(
                     activeSide = uiState.activeSide,
+                    csvExportEnabled = uiState.csvExportEnabled,
+                    currentSessionId = uiState.currentSessionId,
                     batches = batches,
+                    onToggleCsvExport = viewModel::setCsvExportEnabled,
                     onSimulateScan = { raw ->
                         viewModel.navigateTo(AppScreen.MAIN)
                         viewModel.simulateScan(raw)
@@ -116,7 +128,7 @@ fun NfcrtsApp(viewModel: MainViewModel) {
         }
     }
 
-    // Diálogo de revisión al tocar "Siguiente" (avisos de vacíos + info extra de números calientes)
+    // Diálogo de revisión al tocar "Siguiente"
     uiState.reviewDialog?.let { summary ->
         ColumnReviewDialog(
             summary = summary,
@@ -125,11 +137,21 @@ fun NfcrtsApp(viewModel: MainViewModel) {
         )
     }
 
-    // Diálogo de notas (botón gris 1)
+    // Diálogo de exportación de sesión completa (botón gris "Exportar")
+    uiState.exportDialog?.let { preview ->
+        ExportSessionDialog(
+            preview = preview,
+            onDismiss = viewModel::dismissExportDialog,
+            onExportAndNewSession = { viewModel.confirmExportSession(startNewSessionAfterExport = true) },
+            onExportKeepSession = { viewModel.confirmExportSession(startNewSessionAfterExport = false) }
+        )
+    }
+
+    // Diálogo de notas
     uiState.notesDialogSide?.let { side ->
         NotesDialog(
             side = side,
-            columnSlots = viewModel.slotsFor(side),
+            listedIds = viewModel.allActiveOccupiedIds(side),
             initialId = uiState.notesDialogInitialId,
             allNotes = notes,
             onAddNote = viewModel::addNote,
@@ -138,11 +160,11 @@ fun NfcrtsApp(viewModel: MainViewModel) {
         )
     }
 
-    // Diálogo de eventos y notificaciones (botón gris 2)
+    // Diálogo de eventos y notificaciones
     uiState.reminderDialogSide?.let { side ->
         ReminderDialog(
             side = side,
-            columnSlots = viewModel.slotsFor(side),
+            listedIds = viewModel.allActiveOccupiedIds(side),
             initialId = uiState.reminderDialogInitialId,
             allReminders = reminders,
             onSchedule = viewModel::scheduleReminder,
