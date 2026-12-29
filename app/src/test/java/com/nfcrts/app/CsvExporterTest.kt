@@ -222,6 +222,7 @@ class CsvExporterTest {
             )
         )
         assertEquals(2, rows.size)
+        assertEquals("Litros Leche", CsvExporter.HEADERS[7])
         rows.forEach { row ->
             val cols = parseCsvRow(row)
             assertEquals(CsvExporter.HEADERS.size, cols.size)

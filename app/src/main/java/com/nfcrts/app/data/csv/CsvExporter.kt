@@ -57,7 +57,7 @@ object CsvExporter {
         "lado",
         "posicion_fisica",
         "id_nfc",
-        "valor_manual",
+        "Litros Leche",
         "campo_futuro",
         "es_numero_caliente",
         "calientes_asignados",
@@ -221,7 +221,7 @@ object CsvExporter {
                 escapeCsv(entry.side),
                 escapeCsv(entry.position.toString()),
                 escapeCsv(entry.nfcId.toString()),
-                // valor_manual usa coma decimal (9,0 / -3,25) y se entrecomilla según RFC-4180
+                // Litros Leche usa coma decimal (9,0 / -3,25) y se entrecomilla según RFC-4180
                 escapeCsv(normalizedManual),
                 escapeCsvText(entry.futureField),
                 if (entry.wasHotNumber) "SI" else "NO",

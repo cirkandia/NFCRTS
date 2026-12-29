@@ -352,14 +352,14 @@ El valor inicial viene de `FeatureConfig.ENABLE_CSV_EXPORT = false`, pero en `v1
 - Al confirmar te deja elegir entre **"Exportar y empezar nueva sesión"** (incrementa `sessionId` y limpia pantalla) o **"Exportar y mantener sesión actual"**.
 
 ### 9.3. Las 16 columnas del CSV
-`fecha_hora`, `sesion`, `par_tanda`, `id_tanda`, `lado`, `posicion_fisica`, `id_nfc`, `valor_manual`, `campo_futuro`, `es_numero_caliente`, `calientes_asignados`, `calientes_pendientes`, `calientes_no_en_columna`, `notas_id`, `logs_individuales`, `logs_generales_alertas`.
+`fecha_hora`, `sesion`, `par_tanda`, `id_tanda`, `lado`, `posicion_fisica`, `id_nfc`, `Litros Leche`, `campo_futuro`, `es_numero_caliente`, `calientes_asignados`, `calientes_pendientes`, `calientes_no_en_columna`, `notas_id`, `logs_individuales`, `logs_generales_alertas`.
 
 ### 9.4. ¿Cómo guarda en "Descargas" sin pedir permisos peligrosos?
 En Android 10–15 usa **`MediaStore.Downloads`**: crea el archivo nuevo con nombre fechado dentro de `Download/NFCRTS/`, escribe el **BOM UTF-8** (`0xEF 0xBB 0xBF` para que Excel muestre tildes y `ñ`), el encabezado y todas las filas de la sesión.
 
 ### 9.5. Protección contra inyección de fórmulas en Excel
 - `escapeCsvText()` revisa todas las celdas de texto libre (`campo_futuro`, `notas_id`, `logs`): si empiezan con `=`, `+`, `-`, `@`, `\t` o `\r`, antepone un apóstrofe (`'`) para que Excel lo trate como texto inofensivo.
-- En cambio, `valor_manual` usa `escapeCsv()` normal porque un número como `-3.25` sí es un decimal válido.
+- En cambio, `Litros Leche` usa `escapeCsv()` normal porque un número como `9,0` o `-3,25` sí es un decimal válido (y al llevar coma decimal queda entrecomillado según RFC-4180).
 
 ---
 
