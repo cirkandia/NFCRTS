@@ -465,7 +465,7 @@ private fun SlotRow(
             )
         }
 
-        // Celda 2: Dato decimal — al tocar abre la ventana numérica propia (0-9 y .)
+        // Celda 2: Dato decimal — al tocar abre la ventana numérica propia (0-9 y ,)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -483,8 +483,8 @@ private fun SlotRow(
             Text(
                 text = when {
                     !slot.isOccupied -> ""
-                    slot.manualValue.isNotBlank() -> slot.manualValue
-                    else -> "0.0"
+                    slot.manualValue.isNotBlank() -> slot.manualValue.replace('.', ',')
+                    else -> "0,0"
                 },
                 color = if (slot.manualValue.isNotBlank()) NfcrtsColors.TextPrimary else NfcrtsColors.TextMuted,
                 fontSize = if (slot.manualValue.isNotBlank()) 14.sp else 12.sp,

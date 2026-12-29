@@ -687,7 +687,7 @@ fun ExportSessionDialog(
 }
 
 /**
- * Ventana emergente con teclado numérico propio (0-9, '.', borrar, limpiar y guardar).
+ * Ventana emergente con teclado numérico propio (0-9, ',', borrar, limpiar y guardar).
  * Permite ingresar el dato decimal de cada ID rápidamente con una sola mano sin abrir
  * el teclado del sistema operativo.
  */
@@ -699,7 +699,7 @@ fun NumericKeypadDialog(
     onDismiss: () -> Unit
 ) {
     var buffer by remember(side, slot.position) {
-        mutableStateOf(slot.manualValue.replace(',', '.'))
+        mutableStateOf(slot.manualValue.replace('.', ','))
     }
 
     fun appendDigit(digit: String) {
@@ -710,9 +710,9 @@ fun NumericKeypadDialog(
         }
     }
 
-    fun appendDot() {
-        if (buffer.contains('.') || buffer.length >= 9) return
-        buffer = if (buffer.isEmpty()) "0." else "$buffer."
+    fun appendComma() {
+        if (buffer.contains(',') || buffer.length >= 9) return
+        buffer = if (buffer.isEmpty()) "0," else "$buffer,"
     }
 
     fun backspace() {
@@ -759,7 +759,7 @@ fun NumericKeypadDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (buffer.isEmpty()) "0.0" else buffer,
+                        text = if (buffer.isEmpty()) "0,0" else buffer,
                         color = if (buffer.isEmpty()) NfcrtsColors.TextMuted else NfcrtsColors.TextPrimary,
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
@@ -777,12 +777,12 @@ fun NumericKeypadDialog(
                     }
                 }
 
-                // Teclado 0-9 y punto decimal (.)
+                // Teclado 0-9 y coma decimal (,)
                 val rows = listOf(
                     listOf("7", "8", "9"),
                     listOf("4", "5", "6"),
                     listOf("1", "2", "3"),
-                    listOf(".", "0", "⌫")
+                    listOf(",", "0", "⌫")
                 )
                 rows.forEach { rowKeys ->
                     Row(
@@ -793,7 +793,7 @@ fun NumericKeypadDialog(
                             Button(
                                 onClick = {
                                     when (key) {
-                                        "." -> appendDot()
+                                        "," -> appendComma()
                                         "⌫" -> backspace()
                                         else -> appendDigit(key)
                                     }
@@ -820,7 +820,7 @@ fun NumericKeypadDialog(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 Button(
-                    onClick = { onSave(buffer) },
+                    onClick = { onSave(buffer.trimEnd(',')) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = NfcrtsColors.GreenButton,
                         contentColor = NfcrtsColors.TextPrimary

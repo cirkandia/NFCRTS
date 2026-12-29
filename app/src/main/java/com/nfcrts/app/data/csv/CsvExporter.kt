@@ -211,7 +211,7 @@ object CsvExporter {
                 .joinToString(" | ") { "[${it.level}/${it.category}] ${it.message}" }
 
             val notesStr = payload.notesByNfcId[entry.nfcId].orEmpty().joinToString(" | ")
-            val normalizedManual = entry.manualValueRaw.trim().replace(',', '.')
+            val normalizedManual = entry.manualValueRaw.trim().replace('.', ',')
 
             val row = listOf(
                 escapeCsv(batchTimestamp),
@@ -221,7 +221,7 @@ object CsvExporter {
                 escapeCsv(entry.side),
                 escapeCsv(entry.position.toString()),
                 escapeCsv(entry.nfcId.toString()),
-                // valor_manual permite decimales negativos legítimos (-3.25), ya validados
+                // valor_manual usa coma decimal (9,0 / -3,25) y se entrecomilla según RFC-4180
                 escapeCsv(normalizedManual),
                 escapeCsvText(entry.futureField),
                 if (entry.wasHotNumber) "SI" else "NO",

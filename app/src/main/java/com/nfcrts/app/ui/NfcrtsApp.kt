@@ -148,7 +148,7 @@ fun NfcrtsApp(viewModel: MainViewModel) {
         )
     }
 
-    // Ventana numérica propia (0-9 y .) para ingresar el dato decimal de cada fila
+    // Ventana numérica propia (0-9 y ,) para ingresar el dato decimal de cada fila
     uiState.keypadTarget?.let { (side, position) ->
         val slot = viewModel.slotsFor(side).firstOrNull { it.position == position }
         if (slot != null && slot.isOccupied) {

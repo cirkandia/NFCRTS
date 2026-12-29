@@ -78,10 +78,12 @@ class CsvExporterTest {
         assertEquals(48, rows.size)
 
         // Verificar orden: Pareja 1 IZQUIERDA (0..5), Pareja 1 DERECHA (6..11), ..., Pareja 4 DERECHA (42..47)
-        assertTrue(rows[0].contains(",1,1,") && rows[0].contains(",IZQUIERDA,1,101,"))
-        assertTrue(rows[6].contains(",1,1,") && rows[6].contains(",DERECHA,1,151,"))
-        assertTrue(rows[47].contains(",1,4,") && rows[47].contains(",DERECHA,6,456,"))
-        assertEquals(CsvExporter.HEADERS.size, rows[0].split(",").size)
+        assertTrue(rows[0].contains(",1,1,") && rows[0].contains(",IZQUIERDA,1,101,\"1,5\","))
+        assertTrue(rows[6].contains(",1,1,") && rows[6].contains(",DERECHA,1,151,\"1,5\","))
+        assertTrue(rows[47].contains(",1,4,") && rows[47].contains(",DERECHA,6,456,\"9,0\","))
+        val parsedFirstRow = parseCsvRow(rows[0])
+        assertEquals(CsvExporter.HEADERS.size, parsedFirstRow.size)
+        assertEquals("1,5", parsedFirstRow[7])
     }
 
     @Test
@@ -160,10 +162,72 @@ class CsvExporterTest {
         )
 
         assertEquals(2, rows.size)
-        assertTrue(rows[0].contains(",2,2,5,IZQUIERDA,1,42,12.75,,SI,42;300,300,300,\"Revisar, prioritario\","))
+        assertTrue(rows[0].contains(",2,2,5,IZQUIERDA,1,42,\"12,75\",,SI,42;300,300,300,\"Revisar, prioritario\","))
         assertTrue(rows[0].contains("[INFO/SCAN] Escaneado ID #42"))
         assertTrue(rows[1].contains(",2,2,5,IZQUIERDA,2,108,,obs,NO,42;300,300,300,"))
         assertTrue(rows[1].contains("[ALERTA/VACIO] Campo vacío en Pos.2"))
+        assertEquals(CsvExporter.HEADERS.size, parseCsvRow(rows[0]).size)
+        assertEquals("12,75", parseCsvRow(rows[0])[7])
+    }
+
+    @Test
+    fun normalizesManualDecimalDotToCommaAndQuotesForCsv() {
+        val batch = BatchEntity(
+            id = 12L,
+            sessionId = 1,
+            pairIndex = 1,
+            side = "IZQUIERDA",
+            createdAtMillis = 1_766_000_000_000L,
+            entryCount = 2,
+            emptyManualCount = 0,
+            csvExported = false
+        )
+        val entries = listOf(
+            BatchEntryEntity(
+                id = 1L,
+                batchId = 12L,
+                side = "IZQUIERDA",
+                position = 1,
+                nfcId = 10,
+                manualValue = 9.0,
+                manualValueRaw = "9.0",
+                futureField = "",
+                wasHotNumber = false,
+                tagUid = "UID-10",
+                scannedAtMillis = 1_766_000_000_000L
+            ),
+            BatchEntryEntity(
+                id = 2L,
+                batchId = 12L,
+                side = "IZQUIERDA",
+                position = 2,
+                nfcId = 11,
+                manualValue = 9.0,
+                manualValueRaw = "9,0",
+                futureField = "",
+                wasHotNumber = false,
+                tagUid = "UID-11",
+                scannedAtMillis = 1_766_000_000_000L
+            )
+        )
+        val rows = CsvExporter.formatBatchRows(
+            CsvBatchPayload(
+                batch = batch,
+                entries = entries,
+                allAssignedHotNumbers = emptyList(),
+                pendingHotNumbers = emptyList(),
+                hotNumbersNotInColumn = emptyList(),
+                notesByNfcId = emptyMap(),
+                relatedLogs = emptyList()
+            )
+        )
+        assertEquals(2, rows.size)
+        rows.forEach { row ->
+            val cols = parseCsvRow(row)
+            assertEquals(CsvExporter.HEADERS.size, cols.size)
+            assertEquals("9,0", cols[7])
+            assertTrue(row.contains(",\"9,0\","))
+        }
     }
 
     @Test
@@ -208,5 +272,34 @@ class CsvExporterTest {
         assertEquals("'-nota", CsvExporter.escapeCsvText("-nota"))
         assertEquals("'@formula", CsvExporter.escapeCsvText("@formula"))
         assertEquals("texto normal", CsvExporter.escapeCsvText("texto normal"))
+    }
+
+    private fun parseCsvRow(line: String): List<String> {
+        val result = mutableListOf<String>()
+        val current = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            when {
+                inQuotes && ch == '"' -> {
+                    if (i + 1 < line.length && line[i + 1] == '"') {
+                        current.append('"')
+                        i++
+                    } else {
+                        inQuotes = false
+                    }
+                }
+                !inQuotes && ch == '"' -> inQuotes = true
+                !inQuotes && ch == ',' -> {
+                    result.add(current.toString())
+                    current.setLength(0)
+                }
+                else -> current.append(ch)
+            }
+            i++
+        }
+        result.add(current.toString())
+        return result
     }
 }

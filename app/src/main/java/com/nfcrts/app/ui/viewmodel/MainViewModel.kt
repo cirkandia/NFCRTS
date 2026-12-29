@@ -629,11 +629,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ch.isDigit() -> sb.append(ch)
                 (ch == '.' || ch == ',') && !hasSeparator -> {
                     hasSeparator = true
-                    sb.append(ch)
+                    sb.append(',')
                 }
                 ch == '-' && index == 0 -> sb.append(ch)
             }
         }
-        return sb.toString().take(10)
+        return sb.toString().take(10).trimEnd(',')
     }
 }
