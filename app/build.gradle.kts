@@ -15,8 +15,8 @@ android {
         applicationId = "com.nfcrts.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0-exp"
+        versionCode = 4
+        versionName = "1.3.0-exp"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

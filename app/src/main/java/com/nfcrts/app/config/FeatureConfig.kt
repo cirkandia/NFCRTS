@@ -30,5 +30,5 @@ object FeatureConfig {
     /**
      * Nombre del archivo CSV de salida cuando ENABLE_CSV_EXPORT = true.
      */
-    const val CSV_FILENAME: String = "nfcrts_registros.csv"
+    const val CSV_FILENAME: String = "CSV_Final.csv"
 }

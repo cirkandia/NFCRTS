@@ -21,7 +21,7 @@ class CsvExporterTest {
     @Test
     fun buildsDatedFilenameWithExpectedPattern() {
         val name = CsvExporter.buildDatedFileName(1_766_000_000_000L)
-        assertTrue(name.matches(Regex("""nfcrts_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.csv""")))
+        assertTrue(name.matches(Regex("""CSV_Final_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.csv""")))
     }
 
     @Test

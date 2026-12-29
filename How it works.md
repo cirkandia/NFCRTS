@@ -348,7 +348,7 @@ El valor inicial viene de `FeatureConfig.ENABLE_CSV_EXPORT = false`, pero en `v1
 
 ### 9.2. Diferencia entre `Siguiente` y `Exportar`
 - **Botón verde `Siguiente`:** guarda únicamente la tanda actual de 6 de esa columna dentro de la `sessionId` activa y vacía la columna para continuar escaneando.
-- **Botón gris pequeño `Exportar`:** reúne **todas las parejas de columnas acumuladas en la sesión** (más lo que aún esté lleno en pantalla en Izquierda/Derecha — por ejemplo, 3 veces *Siguiente* + la 4.ª tanda actual = **4 parejas completas** ordenadas por `par_tanda 1..4`, `IZQUIERDA` y `DERECHA`) y genera **un solo CSV con fecha y hora**: `Descargas/NFCRTS/nfcrts_YYYY-MM-DD_HH-mm-ss.csv`.
+- **Botón gris pequeño `Exportar`:** reúne **todas las parejas de columnas acumuladas en la sesión** (más lo que aún esté lleno en pantalla en Izquierda/Derecha — por ejemplo, 3 veces *Siguiente* + la 4.ª tanda actual = **4 parejas completas** ordenadas por `par_tanda 1..4`, `IZQUIERDA` y `DERECHA`) y genera **un solo CSV con fecha y hora**: `Descargas/NFCRTS/CSV_Final_YYYY-MM-DD_HH-mm-ss.csv`.
 - Al confirmar te deja elegir entre **"Exportar y empezar nueva sesión"** (incrementa `sessionId` y limpia pantalla) o **"Exportar y mantener sesión actual"**.
 
 ### 9.3. Las 16 columnas del CSV

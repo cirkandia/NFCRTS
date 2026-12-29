@@ -538,6 +538,9 @@ private fun BigScanOverlay(
     overlay: ScanOverlayState,
     onDismiss: () -> Unit
 ) {
+    val borderColor = if (overlay.isHotNumber) NfcrtsColors.HotAlertRed else NfcrtsColors.BorderActive
+    val borderWidth = if (overlay.isHotNumber) 3.dp else 2.dp
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -545,10 +548,23 @@ private fun BigScanOverlay(
             .padding(horizontal = 24.dp)
             .fillMaxWidth()
             .background(NfcrtsColors.OverlayBackground, RoundedCornerShape(14.dp))
-            .border(2.dp, NfcrtsColors.BorderActive, RoundedCornerShape(14.dp))
+            .border(borderWidth, borderColor, RoundedCornerShape(14.dp))
             .clickable(onClick = onDismiss)
             .padding(horizontal = 24.dp, vertical = 28.dp)
     ) {
+        if (overlay.isHotNumber) {
+            Text(
+                text = "⚠ ALERTA · NÚMERO CALIENTE",
+                color = NfcrtsColors.TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .background(NfcrtsColors.HotAlertRed, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
         Text(
             text = overlay.title,
             color = NfcrtsColors.TextPrimary,

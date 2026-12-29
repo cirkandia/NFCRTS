@@ -71,6 +71,7 @@ data class ScanOverlayState(
     val title: String,
     val subtitle: String? = null,
     val isErrorOrWarning: Boolean = false,
+    val isHotNumber: Boolean = false,
     val timestampMillis: Long = System.currentTimeMillis()
 )
 

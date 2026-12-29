@@ -23,6 +23,7 @@ object NfcrtsColors {
     val TextMuted = Color(0xFF7A7A7A)
     val GreenButton = Color(0xFF2E7D32)
     val GrayButton = Color(0xFF424242)
+    val HotAlertRed = Color(0xFFE53935)
 }
 
 private val NfcrtsDarkColorScheme = darkColorScheme(

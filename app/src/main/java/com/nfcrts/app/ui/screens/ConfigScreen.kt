@@ -106,7 +106,7 @@ fun ConfigScreen(
                 )
             }
             Text(
-                text = "• Destino: Descargas/NFCRTS/nfcrts_YYYY-MM-DD_HH-mm-ss.csv",
+                text = "• Destino: Descargas/NFCRTS/CSV_Final_YYYY-MM-DD_HH-mm-ss.csv",
                 color = NfcrtsColors.TextSecondary,
                 fontSize = 12.sp
             )

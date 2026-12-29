@@ -40,7 +40,7 @@ data class CsvBatchPayload(
  * Exportador CSV tabular estándar (RFC-4180, UTF-8 con BOM para Excel y herramientas de datos).
  *
  * - Exporta TODAS las parejas de columnas (IZQUIERDA / DERECHA) acumuladas en la sesión
- *   dentro de un único archivo fechado: `Descargas/NFCRTS/nfcrts_YYYY-MM-DD_HH-mm-ss.csv`.
+ *   dentro de un único archivo fechado: `Descargas/NFCRTS/CSV_Final_YYYY-MM-DD_HH-mm-ss.csv`.
  * - Usa `MediaStore.Downloads` en Android 10+ (sin permisos invasivos de almacenamiento).
  * - Incluye protección contra inyección de fórmulas en celdas de texto al abrirse en Excel.
  */
@@ -70,7 +70,7 @@ object CsvExporter {
 
     fun buildDatedFileName(timestampMillis: Long = System.currentTimeMillis()): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
-        return "nfcrts_${fmt.format(Date(timestampMillis))}.csv"
+        return "CSV_Final_${fmt.format(Date(timestampMillis))}.csv"
     }
 
     fun exportSessionIfEnabled(

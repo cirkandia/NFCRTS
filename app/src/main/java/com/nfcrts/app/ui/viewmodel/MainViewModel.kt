@@ -176,22 +176,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         rightSlots = result.updatedRight
                     )
                 }
+                val isHotNow = hotNumbers.value.any { it.nfcId == payload.nfcId }
+                val positionSubtitle = "${result.side.label} · Posición ${result.position}"
                 showOverlay(
                     title = payload.nfcId.toString(),
-                    subtitle = "${result.side.label} · Posición ${result.position}",
-                    isWarning = false
+                    subtitle = positionSubtitle,
+                    isWarning = false,
+                    isHotNumber = isHotNow
                 )
-                _hapticEvents.tryEmit(HapticSignal.SCAN_OK)
+                _hapticEvents.tryEmit(if (isHotNow) HapticSignal.WARNING else HapticSignal.SCAN_OK)
 
                 viewModelScope.launch {
                     val isHot = repository.markHotNumberScannedIfListed(payload.nfcId)
+                    if (isHot && !isHotNow) {
+                        showOverlay(
+                            title = payload.nfcId.toString(),
+                            subtitle = positionSubtitle,
+                            isWarning = false,
+                            isHotNumber = true
+                        )
+                        _hapticEvents.tryEmit(HapticSignal.WARNING)
+                    }
                     repository.addLog(
-                        level = LogLevel.INFO,
+                        level = if (isHot) LogLevel.ALERTA else LogLevel.INFO,
                         category = LogCategory.SCAN,
                         nfcId = payload.nfcId,
                         side = result.side,
                         message = "Escaneado ID #${payload.nfcId} (${payload.tagType}) en ${result.side.csvCode} Pos.${result.position}" +
-                            if (isHot) " [En lista caliente]" else ""
+                            if (isHot) " [ALERTA: Número caliente]" else ""
                     )
                 }
             }
@@ -604,19 +616,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun showOverlay(title: String, subtitle: String?, isWarning: Boolean) {
+    private fun showOverlay(
+        title: String,
+        subtitle: String?,
+        isWarning: Boolean,
+        isHotNumber: Boolean = false
+    ) {
         overlayDismissJob?.cancel()
         _uiState.update {
             it.copy(
                 overlay = ScanOverlayState(
                     title = title,
                     subtitle = subtitle,
-                    isErrorOrWarning = isWarning
+                    isErrorOrWarning = isWarning,
+                    isHotNumber = isHotNumber
                 )
             )
         }
         overlayDismissJob = viewModelScope.launch {
-            delay(if (isWarning) 2_600L else 1_900L)
+            val durationMs = when {
+                isHotNumber -> 2_800L
+                isWarning -> 2_600L
+                else -> 1_900L
+            }
+            delay(durationMs)
             _uiState.update { it.copy(overlay = null) }
         }
     }
